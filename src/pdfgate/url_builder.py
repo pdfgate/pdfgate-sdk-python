@@ -152,6 +152,18 @@ class URLBuilder:
         """
         return f"{self.domain}/envelope/{envelope_id}/embed-link"
 
+    def change_envelope_recipient_url(self, envelope_id: str) -> str:
+        """Build the URL for changing an envelope recipient.
+
+        Args:
+            envelope_id:
+                ID of the envelope.
+
+        Returns:
+            Full URL to change an envelope recipient.
+        """
+        return f"{self.domain}/envelope/{envelope_id}/change-recipient"
+
     def recipient_url(self) -> str:
         """Build the URL for creating a stored recipient.
 

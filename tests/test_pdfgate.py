@@ -18,6 +18,7 @@ from pdfgate.http_client import PDFGateHTTPClientSync
 from pdfgate import verify_signature
 from pdfgate.params import (
     AddFormFieldsParams,
+    ChangeEnvelopeRecipientParams,
     CreateEmbedLinkParams,
     CreateEnvelopeParams,
     CreateRecipientParams,
@@ -573,6 +574,137 @@ def test_create_embed_link_sends_correct_json(
         "documentId": document_id,
         "recipientId": recipient_id,
         "returnUrl": "https://example.com/signing/done",
+    }
+
+
+def test_change_envelope_recipient_sends_recipient_ids_and_returns_json(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    envelope_id = str(uuid.uuid4())
+    document_id = str(uuid.uuid4())
+    recipient_id = str(uuid.uuid4())
+    new_recipient_id = str(uuid.uuid4())
+    url = url_builder.change_envelope_recipient_url(envelope_id)
+    route = respx_mock.post(url)
+    response_json = {
+        "id": envelope_id,
+        "status": "in_progress",
+        "documents": [
+            {
+                "sourceDocumentId": document_id,
+                "recipients": [
+                    {
+                        "recipientId": new_recipient_id,
+                        "email": "maria@example.com",
+                        "status": "pending",
+                        "fields": [],
+                    }
+                ],
+                "status": "pending",
+            }
+        ],
+        "createdAt": datetime.now().isoformat(),
+    }
+    route.mock(return_value=httpx.Response(201, json=response_json))
+
+    response = client.change_envelope_recipient(
+        ChangeEnvelopeRecipientParams(
+            envelope_id=envelope_id,
+            recipient_id=recipient_id,
+            document_ids=[document_id],
+            new_recipient_id=new_recipient_id,
+        )
+    )
+
+    assert isinstance(response, dict)
+    assert response.get("id") == envelope_id
+    assert response.get("status") == "in_progress"
+    assert response.get("created_at") == response_json["createdAt"]
+    documents = response.get("documents", [])
+    assert documents[0].get("source_document_id") == document_id
+    assert documents[0].get("recipients", [])[0].get("recipient_id") == new_recipient_id
+    request = route.calls.last.request
+    assert request.method == "POST"
+    assert request.url.path == f"/envelope/{envelope_id}/change-recipient"
+    assert json.loads(request.content.decode("utf-8")) == {
+        "recipientId": recipient_id,
+        "documentIds": [document_id],
+        "newRecipientId": new_recipient_id,
+    }
+
+
+def test_change_envelope_recipient_omits_document_ids_when_not_given(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    envelope_id = str(uuid.uuid4())
+    recipient_id = str(uuid.uuid4())
+    new_recipient_id = str(uuid.uuid4())
+    url = url_builder.change_envelope_recipient_url(envelope_id)
+    route = respx_mock.post(url)
+    route.mock(
+        return_value=httpx.Response(
+            201,
+            json={"id": envelope_id, "status": "created", "documents": []},
+        )
+    )
+
+    client.change_envelope_recipient(
+        ChangeEnvelopeRecipientParams(
+            envelope_id=envelope_id,
+            recipient_id=recipient_id,
+            new_recipient_id=new_recipient_id,
+        )
+    )
+
+    request = route.calls.last.request
+    assert request.url.path == f"/envelope/{envelope_id}/change-recipient"
+    assert json.loads(request.content.decode("utf-8")) == {
+        "recipientId": recipient_id,
+        "newRecipientId": new_recipient_id,
+    }
+
+
+@pytest.mark.asyncio
+async def test_change_envelope_recipient_async(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    envelope_id = str(uuid.uuid4())
+    recipient_id = str(uuid.uuid4())
+    new_recipient_id = str(uuid.uuid4())
+    url = url_builder.change_envelope_recipient_url(envelope_id)
+    route = respx_mock.post(url)
+    route.mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "id": envelope_id,
+                "status": "created",
+                "documents": [],
+                "createdAt": datetime.now().isoformat(),
+            },
+        )
+    )
+
+    response = await client.change_envelope_recipient_async(
+        ChangeEnvelopeRecipientParams(
+            envelope_id=envelope_id,
+            recipient_id=recipient_id,
+            new_recipient_id=new_recipient_id,
+        )
+    )
+
+    assert isinstance(response, dict)
+    assert response.get("id") == envelope_id
+    assert response.get("status") == "created"
+    assert json.loads(route.calls.last.request.content.decode("utf-8")) == {
+        "recipientId": recipient_id,
+        "newRecipientId": new_recipient_id,
     }
 
 
@@ -1474,6 +1606,43 @@ def test_create_webhook_accepts_recipient_activated_event(
     )
     request_body = json.loads(route.calls.last.request.content.decode("utf-8"))
     assert request_body.get("eventTypes") == ["envelope.recipient.activated"]
+
+
+def test_create_webhook_accepts_recipient_changed_event(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    webhook_id = str(uuid.uuid4())
+    url = url_builder.webhook_url()
+    route = respx_mock.post(url)
+    route.mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "id": webhook_id,
+                "url": "https://example.com/hook",
+                "eventTypes": ["envelope.recipient.changed"],
+                "status": "active",
+                "secret": "whsec_abc",
+                "createdAt": datetime.now().isoformat(),
+            },
+        )
+    )
+    params = CreateWebhookParams(
+        url="https://example.com/hook",
+        event_types=[WebhookEventType.ENVELOPE_RECIPIENT_CHANGED],
+    )
+
+    response = client.create_webhook(params)
+
+    assert response.get("event_types") == ["envelope.recipient.changed"]
+    assert (
+        WebhookEventType(response.get("event_types", [])[0])
+        is WebhookEventType.ENVELOPE_RECIPIENT_CHANGED
+    )
+    request_body = json.loads(route.calls.last.request.content.decode("utf-8"))
+    assert request_body.get("eventTypes") == ["envelope.recipient.changed"]
 
 
 def test_create_webhook_accepts_signature_events(

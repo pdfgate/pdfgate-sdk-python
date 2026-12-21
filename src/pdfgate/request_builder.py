@@ -10,6 +10,7 @@ from pdfgate.dict_keys_converter import convert_snake_keys_to_camel, remove_none
 from pdfgate.errors import PDFGateError
 from pdfgate.params import (
     AddFormFieldsParams,
+    ChangeEnvelopeRecipientParams,
     CompressPDFParams,
     CreateEmbedLinkParams,
     CreateEnvelopeParams,
@@ -310,6 +311,18 @@ class RequestBuilder:
             "recipientId": params.recipient_id,
             "returnUrl": params.return_url,
         }
+        request = self._json_post_request(url=url, json=body)
+        return PDFGateRequest(request=request)
+
+    def build_change_envelope_recipient(
+        self, params: ChangeEnvelopeRecipientParams
+    ) -> PDFGateRequest:
+        """Build a request to replace an envelope recipient who has not signed."""
+        url = self.url_builder.change_envelope_recipient_url(params.envelope_id)
+        body: dict[str, Any] = {"recipientId": params.recipient_id}
+        if params.document_ids is not None:
+            body["documentIds"] = params.document_ids
+        body["newRecipientId"] = params.new_recipient_id
         request = self._json_post_request(url=url, json=body)
         return PDFGateRequest(request=request)
 

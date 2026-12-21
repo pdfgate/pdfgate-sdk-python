@@ -75,7 +75,8 @@ To get raw PDF bytes, call `get_file` with a document ID.
 `delete_document` returns `None`.
 
 Envelope methods (`create_envelope`, `get_envelope`, `send_envelope`,
-`void_envelope`) return a `PDFGateEnvelope`; `delete_envelope` returns `None`.
+`void_envelope`, `change_envelope_recipient`) return a `PDFGateEnvelope`;
+`delete_envelope` returns `None`.
 `create_embed_link` returns an `EmbedLinkResponse` with the signing `url` and
 its `expires_at`.
 
@@ -126,6 +127,8 @@ The subscribable events are exposed via `WebhookEventType`:
 `ENVELOPE_SENT`, `ENVELOPE_COMPLETED`, `ENVELOPE_EXPIRED`,
 `ENVELOPE_DOCUMENT_COMPLETED`, `ENVELOPE_RECIPIENT_ACTIVATED` (occurs when
 it becomes a recipient's turn to sign on a document with a signing order),
+`ENVELOPE_RECIPIENT_CHANGED` (a recipient who had not signed was replaced
+with another recipient on a document),
 `RECIPIENT_SIGNATURE_ENROLLED` (a recipient completed the enrolment of a
 stored signature) and `RECIPIENT_SIGNATURE_REVOKED` (an active stored
 signature was removed from a recipient).
@@ -387,6 +390,44 @@ When the session ends the iframe redirects to `return_url` with `event`
 (`signing_complete`, `voided`, `expired`, or `not_found`), `envelopeId`,
 `documentId`, and `recipientId` appended as query parameters; existing
 `return_url` query parameters are preserved.
+
+## Change an envelope recipient
+
+Replace a recipient who has not signed with another recipient, on an envelope
+in `created` or `in_progress` status. A recipient who has signed a document
+cannot be changed on that document. The new recipient is an existing recipient
+and must be different from the one being replaced, so create a new person with
+`create_recipient` first. The new recipient keeps the role, fields and signing
+order of the previous one.
+
+```python
+from pdfgate import ChangeEnvelopeRecipientParams, CreateRecipientParams
+
+new_recipient = client.create_recipient(
+    CreateRecipientParams(email="maria@example.com", name="Maria Jones")
+)
+
+envelope = client.change_envelope_recipient(
+    ChangeEnvelopeRecipientParams(
+        envelope_id=envelope_id,
+        recipient_id=recipient_id,  # the recipient to replace
+        new_recipient_id=new_recipient["id"],
+        document_ids=[document_id],  # optional
+    )
+)
+
+print(envelope["documents"][0]["recipients"][0]["recipient_id"])
+```
+
+Without `document_ids` the change applies to every document of the envelope
+that the recipient has not signed. The change applies to all of the documents
+or to none. An embedded recipient stays embedded, and embed links created
+before the change stop working, so always create a new link with
+`create_embed_link` and the `recipient_id` of the new recipient. Each changed
+document triggers the `envelope.recipient.changed` webhook event with
+`sourceDocumentId`, `newRecipientId` and `previousRecipientId`. An event
+returned by `verify_signature` has these keys in snake_case
+(`source_document_id`, `new_recipient_id`, `previous_recipient_id`).
 
 ## Managing recipients
 
