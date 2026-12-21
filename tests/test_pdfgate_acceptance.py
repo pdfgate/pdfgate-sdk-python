@@ -9,8 +9,10 @@ from PIL import Image
 from pdfgate.errors import PDFGateError
 from pdfgate.params import (
     AddFormFieldsParams,
+    ChangeEnvelopeRecipientParams,
     CompressPDFParams,
     CreateEnvelopeParams,
+    CreateRecipientParams,
     CreateWebhookParams,
     DeleteDocumentParams,
     DeleteWebhookParams,
@@ -482,6 +484,92 @@ def test_void_and_delete_envelope(client: PDFGate, envelope_document_id: str) ->
 
     with pytest.raises(PDFGateError):
         client.get_envelope(GetEnvelopeParams(envelope_id=envelope_id))
+
+
+def test_change_envelope_recipient(client: PDFGate, envelope_document_id: str) -> None:
+    # The recipients are embedded and the envelope is never sent, so no emails
+    # are delivered.
+    stamp = uuid.uuid4().hex
+    recipient = client.create_recipient(
+        CreateRecipientParams(
+            email=f"python-sdk-change-{stamp}@example.com",
+            name="Python SDK Change Acceptance",
+        )
+    )
+    new_recipient = client.create_recipient(
+        CreateRecipientParams(
+            email=f"python-sdk-change-new-{stamp}@example.com",
+            name="Python SDK Change Acceptance New",
+        )
+    )
+    recipient_id = cast(str, recipient.get("id"))
+    new_recipient_id = cast(str, new_recipient.get("id"))
+    envelope = client.create_envelope(
+        CreateEnvelopeParams(
+            requester_name="PDFGate Python SDK Acceptance Tests",
+            documents=[
+                EnvelopeDocument(
+                    source_document_id=envelope_document_id,
+                    name="Change Recipient Agreement",
+                    recipients=[
+                        EnvelopeRecipient(
+                            recipient_id=recipient_id,
+                            embedded=True,
+                        )
+                    ],
+                )
+            ],
+        )
+    )
+    envelope_id = cast(str, envelope.get("id"))
+
+    try:
+        # The same recipient as recipient_id and new_recipient_id is rejected.
+        with pytest.raises(PDFGateError, match="status 400"):
+            client.change_envelope_recipient(
+                ChangeEnvelopeRecipientParams(
+                    envelope_id=envelope_id,
+                    recipient_id=recipient_id,
+                    new_recipient_id=recipient_id,
+                )
+            )
+
+        # The recipient is replaced and keeps the embedded flag.
+        changed = client.change_envelope_recipient(
+            ChangeEnvelopeRecipientParams(
+                envelope_id=envelope_id,
+                recipient_id=recipient_id,
+                document_ids=[envelope_document_id],
+                new_recipient_id=new_recipient_id,
+            )
+        )
+
+        assert isinstance(changed, dict)
+        assert changed.get("id") == envelope_id
+        envelope_recipients = changed.get("documents", [])[0].get("recipients", [])
+        assert len(envelope_recipients) == 1
+        envelope_recipient = cast(dict[str, Any], envelope_recipients[0])
+        assert envelope_recipient.get("recipient_id") == new_recipient_id
+        assert envelope_recipient.get("email") == new_recipient.get("email")
+        assert envelope_recipient.get("embedded") is True
+        assert envelope_recipient.get("status") == "pending"
+
+        # A recipient who is no longer on the envelope is rejected.
+        with pytest.raises(PDFGateError, match="status 404"):
+            client.change_envelope_recipient(
+                ChangeEnvelopeRecipientParams(
+                    envelope_id=envelope_id,
+                    recipient_id=recipient_id,
+                    new_recipient_id=new_recipient_id,
+                )
+            )
+    finally:
+        client.void_envelope(
+            VoidEnvelopeParams(
+                envelope_id=envelope_id, reason="Acceptance test cleanup"
+            )
+        )
+        client.delete_envelope(DeleteEnvelopeParams(envelope_id=envelope_id))
 
 
 def test_flatten_pdf_with_field_names(client: PDFGate, html_with_form: str) -> None:

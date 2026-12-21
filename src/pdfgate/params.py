@@ -395,6 +395,27 @@ class CreateEmbedLinkParams(PDFGateParams):
 
 
 @dataclass
+class ChangeEnvelopeRecipientParams(PDFGateParams):
+    """Parameters for replacing an envelope recipient who has not signed.
+
+    ``envelope_id`` is the envelope ID. The envelope must be in ``created`` or
+    ``in_progress`` status. ``recipient_id`` is the ID of the recipient to
+    replace, as returned in the envelope's recipients. ``new_recipient_id`` is
+    the ID of the recipient who takes the place and must be different from
+    ``recipient_id``.
+
+    ``document_ids`` is the ``source_document_id`` of each envelope document
+    to change the recipient on. When omitted, every document the recipient has
+    not signed is changed.
+    """
+
+    envelope_id: str
+    recipient_id: str
+    new_recipient_id: str
+    document_ids: Optional[list[str]] = None
+
+
+@dataclass
 class CreateRecipientParams(PDFGateParams):
     """Parameters for storing a recipient in your account.
 

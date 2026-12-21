@@ -68,6 +68,8 @@ class WebhookEventType(Enum):
     ENVELOPE_DELETED = "envelope.deleted"
     ENVELOPE_RECIPIENT_SIGNED = "envelope.recipient.signed"
     ENVELOPE_RECIPIENT_ACTIVATED = "envelope.recipient.activated"
+    ENVELOPE_RECIPIENT_CHANGED = "envelope.recipient.changed"
+    """A recipient who had not signed was replaced with another recipient on a document."""
     ENVELOPE_DOCUMENT_COMPLETED = "envelope.document.completed"
     RECIPIENT_SIGNATURE_ENROLLED = "recipient.signature.enrolled"
     """A recipient completed the enrolment of a stored signature (automatic signing)."""

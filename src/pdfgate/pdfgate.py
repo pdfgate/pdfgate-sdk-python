@@ -7,6 +7,7 @@ from pdfgate.response_builder import ResponseBuilder
 from .errors import ParamsValidationError
 from .params import (
     AddFormFieldsParams,
+    ChangeEnvelopeRecipientParams,
     CompressPDFParams,
     CreateEmbedLinkParams,
     CreateEnvelopeParams,
@@ -672,6 +673,72 @@ class PDFGate:
         request = self.request_builder.build_create_embed_link(params)
         response = await self.async_client.try_make_request_async(request=request)
         return ResponseBuilder.build_embed_link_response(response)
+
+    def change_envelope_recipient(
+        self, params: ChangeEnvelopeRecipientParams
+    ) -> PDFGateEnvelope:
+        """Replace an envelope recipient who has not signed with another recipient.
+
+        The envelope must be in ``created`` or ``in_progress`` status. A
+        recipient who has signed a document cannot be changed on that
+        document. The new recipient is an existing recipient and must be
+        different from ``recipient_id``; create a new person with
+        :meth:`create_recipient` first. The new recipient keeps the role,
+        fields and signing order of the previous one. Without
+        ``document_ids`` the change applies to every document of the envelope
+        that the recipient has not signed; the change applies to all of the
+        documents or to none.
+
+        An embedded recipient stays embedded. Embed links created before the
+        change stop working, so always create a new one with
+        :meth:`create_embed_link` and the ``recipient_id`` of the new
+        recipient. Each changed document triggers the
+        ``envelope.recipient.changed`` webhook event.
+
+        Args:
+            params: Change recipient parameters including the envelope ID, the
+                ID of the recipient to replace, the ID of the new recipient
+                and the optional document IDs.
+
+        Returns:
+            The updated envelope.
+        """
+        request = self.request_builder.build_change_envelope_recipient(params)
+        response = self.sync_client.try_make_request(request=request)
+        return ResponseBuilder.build_envelope_response(response)
+
+    async def change_envelope_recipient_async(
+        self, params: ChangeEnvelopeRecipientParams
+    ) -> PDFGateEnvelope:
+        """Replace an envelope recipient who has not signed with another recipient.
+
+        The envelope must be in ``created`` or ``in_progress`` status. A
+        recipient who has signed a document cannot be changed on that
+        document. The new recipient is an existing recipient and must be
+        different from ``recipient_id``; create a new person with
+        :meth:`create_recipient` first. The new recipient keeps the role,
+        fields and signing order of the previous one. Without
+        ``document_ids`` the change applies to every document of the envelope
+        that the recipient has not signed; the change applies to all of the
+        documents or to none.
+
+        An embedded recipient stays embedded. Embed links created before the
+        change stop working, so always create a new one with
+        :meth:`create_embed_link` and the ``recipient_id`` of the new
+        recipient. Each changed document triggers the
+        ``envelope.recipient.changed`` webhook event.
+
+        Args:
+            params: Change recipient parameters including the envelope ID, the
+                ID of the recipient to replace, the ID of the new recipient
+                and the optional document IDs.
+
+        Returns:
+            The updated envelope.
+        """
+        request = self.request_builder.build_change_envelope_recipient(params)
+        response = await self.async_client.try_make_request_async(request=request)
+        return ResponseBuilder.build_envelope_response(response)
 
     def create_recipient(self, params: CreateRecipientParams) -> PDFGateRecipient:
         """Store a recipient in your account so envelopes can reference them.
