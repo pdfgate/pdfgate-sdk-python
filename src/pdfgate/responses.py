@@ -145,6 +145,8 @@ class EnvelopeRecipientResponse(TypedDict, total=False):
     fields: list[EnvelopeFieldResponse]
     signing_link: str
     preview_link: str
+    request_subject: str
+    request_note: str
 
 
 class EnvelopeDocumentResponse(TypedDict, total=False):
@@ -158,8 +160,27 @@ class EnvelopeDocumentResponse(TypedDict, total=False):
     completed_at: str
 
 
+class EnvelopeViewerResponse(TypedDict, total=False):
+    """A viewer of an envelope.
+
+    ``preview_link`` is the link to the signed documents and audit logs of
+    the envelope. It is present once a document is completed, and replaced by
+    a new link each time another document is completed.
+    """
+
+    email: str
+    name: str
+    preview_link: str
+
+
 class PDFGateEnvelope(TypedDict, total=False):
-    """Typed dictionary representing a PDFGate envelope response."""
+    """Typed dictionary representing a PDFGate envelope response.
+
+    ``branding_id`` is the ID of the branding of the envelope, absent when it
+    has none. ``request_subject`` and ``request_note`` are the subject and
+    the message of the signature request email set on the envelope, with
+    their placeholders. ``viewers`` is absent when the envelope has none.
+    """
 
     id: str
     status: EnvelopeStatus
@@ -171,6 +192,39 @@ class PDFGateEnvelope(TypedDict, total=False):
     voided_at: str
     void_reason: str
     metadata: Optional[dict[str, Any]]
+    branding_id: str
+    request_subject: str
+    request_note: str
+    viewers: list[EnvelopeViewerResponse]
+
+
+class PDFGateBranding(TypedDict, total=False):
+    """Typed dictionary representing a PDFGate branding.
+
+    A branding is a logo and an optional colour shown in the signing emails,
+    on the signing page and in the audit log of an envelope, in place of the
+    PDFGate ones. ``logo_url`` is the public address of the logo image,
+    ``logo_width`` and ``logo_height`` are its size in pixels and
+    ``primary_color`` is the colour of the buttons and links as a hex value,
+    absent when none is set.
+    """
+
+    id: str
+    name: str
+    is_default: bool
+    logo_url: str
+    logo_width: int
+    logo_height: int
+    primary_color: str
+    metadata: Optional[dict[str, Any]]
+    created_at: str
+    updated_at: str
+
+
+class BrandingListResponse(TypedDict, total=False):
+    """Typed dictionary representing the brandings of an account."""
+
+    brandings: list[PDFGateBranding]
 
 
 class RecipientStoredSignature(TypedDict, total=False):

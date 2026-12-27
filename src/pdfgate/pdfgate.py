@@ -9,16 +9,19 @@ from .params import (
     AddFormFieldsParams,
     ChangeEnvelopeRecipientParams,
     CompressPDFParams,
+    CreateBrandingParams,
     CreateEmbedLinkParams,
     CreateEnvelopeParams,
     CreateRecipientParams,
     CreateWebhookParams,
+    DeleteBrandingParams,
     DeleteDocumentParams,
     DeleteRecipientParams,
     DeleteWebhookParams,
     ExtractPDFFormDataParams,
     FlattenPDFParams,
     GeneratePDFParams,
+    GetBrandingParams,
     GetDocumentParams,
     GetEnvelopeParams,
     GetFileParams,
@@ -29,6 +32,7 @@ from .params import (
     RemoveRecipientSignatureParams,
     RequestRecipientSignatureParams,
     SendEnvelopeParams,
+    UpdateBrandingParams,
     UpdateRecipientParams,
     VoidEnvelopeParams,
     DeleteEnvelopeParams,
@@ -36,7 +40,9 @@ from .params import (
     WatermarkPDFParams,
 )
 from .responses import (
+    BrandingListResponse,
     EmbedLinkResponse,
+    PDFGateBranding,
     PDFGateDocument,
     PDFGateEnvelope,
     PDFGateRecipient,
@@ -739,6 +745,158 @@ class PDFGate:
         request = self.request_builder.build_change_envelope_recipient(params)
         response = await self.async_client.try_make_request_async(request=request)
         return ResponseBuilder.build_envelope_response(response)
+
+    def create_branding(self, params: CreateBrandingParams) -> PDFGateBranding:
+        """Create a branding: a logo and an optional colour for envelopes.
+
+        The branding is shown in the signing emails, on the signing page and
+        in the audit log of an envelope, in place of the PDFGate ones. Use it
+        on an envelope with ``branding_id``, or set ``is_default`` to use it
+        for every envelope created without one.
+
+        Args:
+            params: Branding creation parameters including the name, the logo
+                file and an optional colour, default mark and metadata.
+
+        Returns:
+            The created branding.
+        """
+        request = self.request_builder.build_create_branding(params)
+        response = self.sync_client.try_make_request(request=request)
+        return ResponseBuilder.build_branding_response(response)
+
+    async def create_branding_async(
+        self, params: CreateBrandingParams
+    ) -> PDFGateBranding:
+        """Create a branding: a logo and an optional colour for envelopes.
+
+        The branding is shown in the signing emails, on the signing page and
+        in the audit log of an envelope, in place of the PDFGate ones. Use it
+        on an envelope with ``branding_id``, or set ``is_default`` to use it
+        for every envelope created without one.
+
+        Args:
+            params: Branding creation parameters including the name, the logo
+                file and an optional colour, default mark and metadata.
+
+        Returns:
+            The created branding.
+        """
+        request = self.request_builder.build_create_branding(params)
+        response = await self.async_client.try_make_request_async(request=request)
+        return ResponseBuilder.build_branding_response(response)
+
+    def list_brandings(self) -> BrandingListResponse:
+        """List the brandings of the account, newest first.
+
+        Returns:
+            An object with the ``brandings`` of the account.
+        """
+        request = self.request_builder.build_list_brandings()
+        response = self.sync_client.try_make_request(request=request)
+        return ResponseBuilder.build_branding_list_response(response)
+
+    async def list_brandings_async(self) -> BrandingListResponse:
+        """List the brandings of the account, newest first.
+
+        Returns:
+            An object with the ``brandings`` of the account.
+        """
+        request = self.request_builder.build_list_brandings()
+        response = await self.async_client.try_make_request_async(request=request)
+        return ResponseBuilder.build_branding_list_response(response)
+
+    def get_branding(self, params: GetBrandingParams) -> PDFGateBranding:
+        """Fetch a branding by ID.
+
+        Args:
+            params: Branding get parameters including the branding ID.
+
+        Returns:
+            The branding.
+        """
+        request = self.request_builder.build_get_branding(params)
+        response = self.sync_client.try_make_request(request=request)
+        return ResponseBuilder.build_branding_response(response)
+
+    async def get_branding_async(self, params: GetBrandingParams) -> PDFGateBranding:
+        """Fetch a branding by ID.
+
+        Args:
+            params: Branding get parameters including the branding ID.
+
+        Returns:
+            The branding.
+        """
+        request = self.request_builder.build_get_branding(params)
+        response = await self.async_client.try_make_request_async(request=request)
+        return ResponseBuilder.build_branding_response(response)
+
+    def update_branding(self, params: UpdateBrandingParams) -> PDFGateBranding:
+        """Update a branding. Only the fields you set change.
+
+        The change applies to every envelope that uses the branding,
+        including the ones already sent. The address of a replaced logo keeps
+        working. The ending of ``logo_url`` follows the file type, so it
+        changes when a PNG is replaced with a JPG. The new image can take up
+        to 10 minutes to appear. An empty ``primary_color`` removes the
+        colour.
+
+        Args:
+            params: Branding update parameters including the branding ID and
+                the fields to change.
+
+        Returns:
+            The updated branding.
+        """
+        request = self.request_builder.build_update_branding(params)
+        response = self.sync_client.try_make_request(request=request)
+        return ResponseBuilder.build_branding_response(response)
+
+    async def update_branding_async(
+        self, params: UpdateBrandingParams
+    ) -> PDFGateBranding:
+        """Update a branding. Only the fields you set change.
+
+        The change applies to every envelope that uses the branding,
+        including the ones already sent. The address of a replaced logo keeps
+        working. The ending of ``logo_url`` follows the file type, so it
+        changes when a PNG is replaced with a JPG. The new image can take up
+        to 10 minutes to appear. An empty ``primary_color`` removes the
+        colour.
+
+        Args:
+            params: Branding update parameters including the branding ID and
+                the fields to change.
+
+        Returns:
+            The updated branding.
+        """
+        request = self.request_builder.build_update_branding(params)
+        response = await self.async_client.try_make_request_async(request=request)
+        return ResponseBuilder.build_branding_response(response)
+
+    def delete_branding(self, params: DeleteBrandingParams) -> None:
+        """Delete a branding.
+
+        Envelopes that used it show the PDFGate logo and colour again.
+
+        Args:
+            params: Branding delete parameters including the branding ID.
+        """
+        request = self.request_builder.build_delete_branding(params)
+        self.sync_client.try_make_request(request=request)
+
+    async def delete_branding_async(self, params: DeleteBrandingParams) -> None:
+        """Delete a branding.
+
+        Envelopes that used it show the PDFGate logo and colour again.
+
+        Args:
+            params: Branding delete parameters including the branding ID.
+        """
+        request = self.request_builder.build_delete_branding(params)
+        await self.async_client.try_make_request_async(request=request)
 
     def create_recipient(self, params: CreateRecipientParams) -> PDFGateRecipient:
         """Store a recipient in your account so envelopes can reference them.

@@ -164,6 +164,34 @@ class URLBuilder:
         """
         return f"{self.domain}/envelope/{envelope_id}/change-recipient"
 
+    def branding_url(self) -> str:
+        """Build the URL for creating a branding.
+
+        Returns:
+            Full URL to create a branding.
+        """
+        return f"{self.domain}/branding"
+
+    def get_branding_url(self, branding_id: str) -> str:
+        """Build the URL for fetching, updating or deleting a branding.
+
+        Args:
+            branding_id:
+                ID of the branding.
+
+        Returns:
+            Full URL to fetch, update or delete a branding.
+        """
+        return f"{self.domain}/branding/{branding_id}"
+
+    def list_brandings_url(self) -> str:
+        """Build the URL for listing the brandings of the account.
+
+        Returns:
+            Full URL to list brandings.
+        """
+        return f"{self.domain}/brandings"
+
     def recipient_url(self) -> str:
         """Build the URL for creating a stored recipient.
 

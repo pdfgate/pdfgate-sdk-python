@@ -314,6 +314,12 @@ class EnvelopeRecipient(PDFGateParams):
     document when the document completes. Defaults to ``True`` for recipients
     who sign through the emailed signing link and ``False`` for embedded and
     automatic signing recipients.
+
+    ``request_subject`` and ``request_note`` are the subject and the message
+    of the signature request email for this recipient only. The subject is
+    one line of up to 200 characters and the message is plain text of up to
+    2,000 characters. They override the envelope's ``request_subject`` and
+    ``request_note`` and the default subject and text.
     """
 
     email: Optional[str] = None
@@ -326,6 +332,19 @@ class EnvelopeRecipient(PDFGateParams):
     signing_order: Optional[int] = None
     auto_sign: Optional[bool] = None
     send_signed_copy: Optional[bool] = None
+    request_subject: Optional[str] = None
+    request_note: Optional[str] = None
+
+
+@dataclass
+class EnvelopeViewer(PDFGateParams):
+    """A person who does not sign and receives the signed documents by email.
+
+    The ``email`` cannot be the email of a recipient of the envelope.
+    """
+
+    email: str
+    name: str
 
 
 @dataclass
@@ -344,12 +363,33 @@ class CreateEnvelopeParams(PDFGateParams):
     ``expires_in_days`` controls how many days until the envelope and its
     signing links expire, counted from creation (min 1, max 90). Defaults to
     the account's envelope expiration setting.
+
+    ``branding_id`` is the ID of the branding shown in the signing emails, on
+    the signing page and in the audit log. When omitted, the default branding
+    of the account is used. Set ``no_branding`` to ``True`` to use no
+    branding; it wins over ``branding_id``.
+
+    ``request_subject`` is the subject of the signature request email, on one
+    line and up to 200 characters. ``request_note`` is its message, as plain
+    text of up to 2,000 characters; line breaks are kept and it replaces the
+    default text of the email. The placeholders ``{{documentName}}``,
+    ``{{recipientName}}`` and ``{{requesterName}}`` are replaced when the
+    email is sent.
+
+    ``viewers`` are up to 10 people who do not sign and receive the signed
+    documents by email. Viewers cannot be changed after the envelope is
+    created.
     """
 
     documents: list["EnvelopeDocument"]
     requester_name: str
     metadata: Optional[dict] = None
     expires_in_days: Optional[int] = None
+    branding_id: Optional[str] = None
+    no_branding: bool = False
+    request_subject: Optional[str] = None
+    request_note: Optional[str] = None
+    viewers: Optional[list["EnvelopeViewer"]] = None
 
 
 @dataclass
@@ -413,6 +453,61 @@ class ChangeEnvelopeRecipientParams(PDFGateParams):
     recipient_id: str
     new_recipient_id: str
     document_ids: Optional[list[str]] = None
+
+
+@dataclass
+class CreateBrandingParams(PDFGateParams):
+    """Parameters for creating a branding.
+
+    ``name`` is the name of the branding, up to 100 characters. ``logo`` is
+    the logo image, as a PNG or JPG file of 200 KB or less; its width and its
+    height can be up to 2000 pixels each. ``primary_color`` is the colour of
+    the buttons and links, as a hex value such as ``#0055d4``, and must be
+    dark enough for white text. ``is_default`` makes this the default
+    branding of the account, in place of the previous one.
+    """
+
+    name: str
+    logo: FileParam
+    primary_color: Optional[str] = None
+    is_default: Optional[bool] = None
+    metadata: Optional[dict] = None
+
+
+@dataclass
+class GetBrandingParams(PDFGateParams):
+    """Parameters for fetching a branding by ID."""
+
+    branding_id: str
+
+
+@dataclass
+class UpdateBrandingParams(PDFGateParams):
+    """Parameters for updating a branding. Only the fields you set change.
+
+    ``logo`` is a new logo image, as a PNG or JPG file. The earlier
+    ``logo_url`` keeps working; its ending follows the file type, so it
+    changes when a PNG is replaced with a JPG. ``primary_color`` is a new
+    colour as a hex value such as ``#0055d4``; an empty string removes the
+    colour.
+    ``is_default`` set to ``True`` makes this the default branding and
+    ``False`` removes the mark from it. ``metadata`` replaces the stored
+    metadata as a whole.
+    """
+
+    branding_id: str
+    name: Optional[str] = None
+    logo: Optional[FileParam] = None
+    primary_color: Optional[str] = None
+    is_default: Optional[bool] = None
+    metadata: Optional[dict] = None
+
+
+@dataclass
+class DeleteBrandingParams(PDFGateParams):
+    """Parameters for deleting a branding by ID."""
+
+    branding_id: str
 
 
 @dataclass

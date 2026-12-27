@@ -19,20 +19,24 @@ from pdfgate import verify_signature
 from pdfgate.params import (
     AddFormFieldsParams,
     ChangeEnvelopeRecipientParams,
+    CreateBrandingParams,
     CreateEmbedLinkParams,
     CreateEnvelopeParams,
     CreateRecipientParams,
     CreateWebhookParams,
+    DeleteBrandingParams,
     DeleteDocumentParams,
     DeleteEnvelopeParams,
     DeleteRecipientParams,
     DeleteWebhookParams,
     EnvelopeDocument,
     EnvelopeRecipient,
+    EnvelopeViewer,
     FieldOverride,
     FileParam,
     FlattenPDFParams,
     GeneratePDFParams,
+    GetBrandingParams,
     GetDocumentParams,
     GetEnvelopeParams,
     GetRecipientParams,
@@ -42,6 +46,7 @@ from pdfgate.params import (
     RemoveRecipientSignatureParams,
     RequestRecipientSignatureParams,
     SendEnvelopeParams,
+    UpdateBrandingParams,
     UpdateRecipientParams,
     VoidEnvelopeParams,
     UploadFileParams,
@@ -705,6 +710,557 @@ async def test_change_envelope_recipient_async(
     assert json.loads(route.calls.last.request.content.decode("utf-8")) == {
         "recipientId": recipient_id,
         "newRecipientId": new_recipient_id,
+    }
+
+
+def test_create_envelope_sends_branding_request_text_and_viewers(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    source_doc_id = str(uuid.uuid4())
+    branding_id = str(uuid.uuid4())
+    url = url_builder.envelope_url()
+    route = respx_mock.post(url)
+    route.mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "id": str(uuid.uuid4()),
+                "status": "created",
+                "brandingId": branding_id,
+                "requestSubject": "Please sign {{documentName}}",
+                "requestNote": "Hi {{recipientName}},\nplease sign.",
+                "viewers": [
+                    {
+                        "email": "viewer@example.com",
+                        "name": "Vera Viewer",
+                        "previewLink": "https://example.com/preview",
+                    }
+                ],
+                "documents": [
+                    {
+                        "sourceDocumentId": source_doc_id,
+                        "recipients": [
+                            {
+                                "recipientId": str(uuid.uuid4()),
+                                "email": "anna@example.com",
+                                "status": "pending",
+                                "requestSubject": "Anna, please sign",
+                                "requestNote": "A note for Anna.",
+                                "fields": [],
+                            }
+                        ],
+                        "status": "pending",
+                    }
+                ],
+                "createdAt": datetime.now().isoformat(),
+            },
+        )
+    )
+    params = CreateEnvelopeParams(
+        requester_name="John Doe",
+        branding_id=branding_id,
+        request_subject="Please sign {{documentName}}",
+        request_note="Hi {{recipientName}},\nplease sign.",
+        viewers=[EnvelopeViewer(email="viewer@example.com", name="Vera Viewer")],
+        documents=[
+            EnvelopeDocument(
+                source_document_id=source_doc_id,
+                name="Employment Agreement",
+                recipients=[
+                    EnvelopeRecipient(
+                        email="anna@example.com",
+                        name="Anna Smith",
+                        request_subject="Anna, please sign",
+                        request_note="A note for Anna.",
+                    )
+                ],
+            )
+        ],
+    )
+
+    response = client.create_envelope(params)
+
+    assert response.get("branding_id") == branding_id
+    assert response.get("request_subject") == "Please sign {{documentName}}"
+    assert response.get("request_note") == "Hi {{recipientName}},\nplease sign."
+    viewers = response.get("viewers", [])
+    assert len(viewers) == 1
+    assert viewers[0].get("email") == "viewer@example.com"
+    assert viewers[0].get("name") == "Vera Viewer"
+    assert viewers[0].get("preview_link") == "https://example.com/preview"
+    recipient = response.get("documents", [])[0].get("recipients", [])[0]
+    assert recipient.get("request_subject") == "Anna, please sign"
+    assert recipient.get("request_note") == "A note for Anna."
+    request_body = json.loads(route.calls.last.request.content.decode("utf-8"))
+    assert request_body == {
+        "requesterName": "John Doe",
+        "brandingId": branding_id,
+        "requestSubject": "Please sign {{documentName}}",
+        "requestNote": "Hi {{recipientName}},\nplease sign.",
+        "viewers": [{"email": "viewer@example.com", "name": "Vera Viewer"}],
+        "documents": [
+            {
+                "sourceDocumentId": source_doc_id,
+                "name": "Employment Agreement",
+                "recipients": [
+                    {
+                        "email": "anna@example.com",
+                        "name": "Anna Smith",
+                        "requestSubject": "Anna, please sign",
+                        "requestNote": "A note for Anna.",
+                    }
+                ],
+            }
+        ],
+    }
+
+
+def test_create_envelope_leaves_out_branding_fields_by_default(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    source_doc_id = str(uuid.uuid4())
+    url = url_builder.envelope_url()
+    route = respx_mock.post(url)
+    route.mock(
+        return_value=httpx.Response(
+            201,
+            json={"id": str(uuid.uuid4()), "status": "created", "documents": []},
+        )
+    )
+    params = CreateEnvelopeParams(
+        requester_name="John Doe",
+        documents=[
+            EnvelopeDocument(
+                source_document_id=source_doc_id,
+                name="Employment Agreement",
+                recipients=[EnvelopeRecipient(email="anna@example.com", name="Anna")],
+            )
+        ],
+    )
+
+    response = client.create_envelope(params)
+
+    assert response.get("branding_id") is None
+    assert response.get("viewers") is None
+    request_body = json.loads(route.calls.last.request.content.decode("utf-8"))
+    assert set(request_body.keys()) == {"requesterName", "documents"}
+    assert set(request_body["documents"][0]["recipients"][0].keys()) == {
+        "email",
+        "name",
+    }
+
+
+@pytest.mark.parametrize("branding_id", [None, "some-branding-id"])
+def test_create_envelope_no_branding_sends_null_branding_id(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+    branding_id: Union[str, None],
+) -> None:
+    url = url_builder.envelope_url()
+    route = respx_mock.post(url)
+    route.mock(
+        return_value=httpx.Response(
+            201,
+            json={"id": str(uuid.uuid4()), "status": "created", "documents": []},
+        )
+    )
+    params = CreateEnvelopeParams(
+        requester_name="John Doe",
+        branding_id=branding_id,
+        no_branding=True,
+        documents=[],
+    )
+
+    client.create_envelope(params)
+
+    request_body = json.loads(route.calls.last.request.content.decode("utf-8"))
+    assert request_body == {
+        "requesterName": "John Doe",
+        "documents": [],
+        "brandingId": None,
+    }
+
+
+def test_create_branding_sends_multipart_with_logo_and_fields(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    branding_id = str(uuid.uuid4())
+    url = url_builder.branding_url()
+    route = respx_mock.post(url)
+    response_json = {
+        "id": branding_id,
+        "name": "Acme",
+        "isDefault": False,
+        "logoUrl": "https://api.pdfgate.com/branding/logo/abc.png",
+        "logoWidth": 240,
+        "logoHeight": 60,
+        "primaryColor": "#0055d4",
+        "metadata": {"source": "unit-test"},
+        "createdAt": datetime.now().isoformat(),
+    }
+    route.mock(return_value=httpx.Response(201, json=response_json))
+
+    response = client.create_branding(
+        CreateBrandingParams(
+            name="Acme",
+            logo=FileParam(name="logo.png", data=b"fake-png-bytes"),
+            primary_color="#0055d4",
+            is_default=False,
+            metadata={"source": "unit-test"},
+        )
+    )
+
+    assert isinstance(response, dict)
+    assert response.get("id") == branding_id
+    assert response.get("name") == "Acme"
+    assert response.get("is_default") is False
+    assert response.get("logo_url") == response_json["logoUrl"]
+    assert response.get("logo_width") == 240
+    assert response.get("logo_height") == 60
+    assert response.get("primary_color") == "#0055d4"
+    assert response.get("metadata") == {"source": "unit-test"}
+    assert response.get("created_at") == response_json["createdAt"]
+    request = route.calls.last.request
+    assert request.method == "POST"
+    assert request.url.path == "/branding"
+    assert request.headers["content-type"].startswith("multipart/form-data")
+    request_body = request.content
+    assert b'name="logo"; filename="logo.png"' in request_body
+    assert b"Content-Type: image/png" in request_body
+    assert b"fake-png-bytes" in request_body
+    assert b'name="name"\r\n\r\nAcme\r\n' in request_body
+    assert b'name="primaryColor"\r\n\r\n#0055d4\r\n' in request_body
+    assert b'name="isDefault"\r\n\r\nfalse\r\n' in request_body
+    assert b'name="metadata"\r\n\r\n{"source": "unit-test"}\r\n' in request_body
+
+
+def test_create_branding_sends_only_the_given_fields(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    url = url_builder.branding_url()
+    route = respx_mock.post(url)
+    route.mock(
+        return_value=httpx.Response(
+            201, json={"id": str(uuid.uuid4()), "name": "Acme", "isDefault": True}
+        )
+    )
+
+    response = client.create_branding(
+        CreateBrandingParams(
+            name="Acme",
+            logo=FileParam(name="logo.jpg", data=b"fake-jpg-bytes"),
+            is_default=True,
+        )
+    )
+
+    assert response.get("is_default") is True
+    assert response.get("primary_color") is None
+    request_body = route.calls.last.request.content
+    assert b'name="logo"; filename="logo.jpg"' in request_body
+    assert b"Content-Type: image/jpeg" in request_body
+    assert b'name="isDefault"\r\n\r\ntrue\r\n' in request_body
+    assert b'name="primaryColor"' not in request_body
+    assert b'name="metadata"' not in request_body
+
+
+def test_list_brandings_returns_brandings(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    branding_id = str(uuid.uuid4())
+    url = url_builder.list_brandings_url()
+    route = respx_mock.get(url)
+    route.mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "brandings": [
+                    {
+                        "id": branding_id,
+                        "name": "Acme",
+                        "isDefault": True,
+                        "logoUrl": "https://api.pdfgate.com/branding/logo/abc.png",
+                        "logoWidth": 240,
+                        "logoHeight": 60,
+                    }
+                ]
+            },
+        )
+    )
+
+    response = client.list_brandings()
+
+    brandings = response.get("brandings", [])
+    assert len(brandings) == 1
+    assert brandings[0].get("id") == branding_id
+    assert brandings[0].get("is_default") is True
+    assert brandings[0].get("logo_width") == 240
+    request = route.calls.last.request
+    assert request.method == "GET"
+    assert request.url.path == "/brandings"
+    assert request.content == b""
+
+
+def test_get_branding_returns_json(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    branding_id = str(uuid.uuid4())
+    url = url_builder.get_branding_url(branding_id)
+    route = respx_mock.get(url)
+    route.mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": branding_id,
+                "name": "Acme",
+                "isDefault": False,
+                "logoUrl": "https://api.pdfgate.com/branding/logo/abc.png",
+            },
+        )
+    )
+
+    response = client.get_branding(GetBrandingParams(branding_id=branding_id))
+
+    assert response.get("id") == branding_id
+    assert response.get("logo_url") == "https://api.pdfgate.com/branding/logo/abc.png"
+    request = route.calls.last.request
+    assert request.method == "GET"
+    assert request.url.path == f"/branding/{branding_id}"
+
+
+def test_update_branding_sends_json_patch_without_branding_id_in_body(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    branding_id = str(uuid.uuid4())
+    url = url_builder.get_branding_url(branding_id)
+    route = respx_mock.patch(url)
+    response_json = {
+        "id": branding_id,
+        "name": "Acme Renamed",
+        "isDefault": True,
+        "primaryColor": "#1a1a1a",
+        "metadata": {"team": "legal"},
+        "updatedAt": datetime.now().isoformat(),
+    }
+    route.mock(return_value=httpx.Response(200, json=response_json))
+
+    response = client.update_branding(
+        UpdateBrandingParams(
+            branding_id=branding_id,
+            name="Acme Renamed",
+            primary_color="#1a1a1a",
+            is_default=True,
+            metadata={"team": "legal"},
+        )
+    )
+
+    assert response.get("name") == "Acme Renamed"
+    assert response.get("updated_at") == response_json["updatedAt"]
+    request = route.calls.last.request
+    assert request.method == "PATCH"
+    assert request.url.path == f"/branding/{branding_id}"
+    assert request.headers["content-type"] == "application/json"
+    assert json.loads(request.content.decode("utf-8")) == {
+        "name": "Acme Renamed",
+        "primaryColor": "#1a1a1a",
+        "isDefault": True,
+        "metadata": {"team": "legal"},
+    }
+
+
+def test_update_branding_sends_empty_color_and_false_default_in_json(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    branding_id = str(uuid.uuid4())
+    url = url_builder.get_branding_url(branding_id)
+    route = respx_mock.patch(url)
+    route.mock(
+        return_value=httpx.Response(
+            200, json={"id": branding_id, "name": "Acme", "isDefault": False}
+        )
+    )
+
+    response = client.update_branding(
+        UpdateBrandingParams(
+            branding_id=branding_id, primary_color="", is_default=False
+        )
+    )
+
+    assert response.get("primary_color") is None
+    assert json.loads(route.calls.last.request.content.decode("utf-8")) == {
+        "primaryColor": "",
+        "isDefault": False,
+    }
+
+
+def test_update_branding_sends_multipart_when_logo_is_present(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    branding_id = str(uuid.uuid4())
+    url = url_builder.get_branding_url(branding_id)
+    route = respx_mock.patch(url)
+    route.mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": branding_id,
+                "name": "Acme",
+                "isDefault": False,
+                "logoWidth": 120,
+                "logoHeight": 120,
+            },
+        )
+    )
+
+    response = client.update_branding(
+        UpdateBrandingParams(
+            branding_id=branding_id,
+            logo=FileParam(name="square.png", data=b"new-png-bytes"),
+            primary_color="",
+            is_default=True,
+            metadata={"team": "legal"},
+        )
+    )
+
+    assert response.get("logo_width") == 120
+    assert response.get("logo_height") == 120
+    request = route.calls.last.request
+    assert request.method == "PATCH"
+    assert request.url.path == f"/branding/{branding_id}"
+    assert request.headers["content-type"].startswith("multipart/form-data")
+    request_body = request.content
+    assert b'name="logo"; filename="square.png"' in request_body
+    assert b"Content-Type: image/png" in request_body
+    assert b"new-png-bytes" in request_body
+    assert b'name="primaryColor"\r\n\r\n\r\n--' in request_body
+    assert b'name="isDefault"\r\n\r\ntrue\r\n' in request_body
+    assert b'name="metadata"\r\n\r\n{"team": "legal"}\r\n' in request_body
+    assert b'name="name"' not in request_body
+    assert b'name="brandingId"' not in request_body
+
+
+def test_delete_branding_sends_delete_request_without_body(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    branding_id = str(uuid.uuid4())
+    url = url_builder.get_branding_url(branding_id)
+    route = respx_mock.delete(url)
+    route.mock(return_value=httpx.Response(204))
+
+    client.delete_branding(DeleteBrandingParams(branding_id=branding_id))
+
+    assert route.called
+    request = route.calls.last.request
+    assert request.method == "DELETE"
+    assert request.url.path == f"/branding/{branding_id}"
+    assert request.content == b""
+
+
+@pytest.mark.asyncio
+async def test_branding_async_methods(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    branding_id = str(uuid.uuid4())
+    branding_json = {"id": branding_id, "name": "Acme", "isDefault": False}
+    create_route = respx_mock.post(url_builder.branding_url())
+    create_route.mock(return_value=httpx.Response(201, json=branding_json))
+    list_route = respx_mock.get(url_builder.list_brandings_url())
+    list_route.mock(
+        return_value=httpx.Response(200, json={"brandings": [branding_json]})
+    )
+    get_route = respx_mock.get(url_builder.get_branding_url(branding_id))
+    get_route.mock(return_value=httpx.Response(200, json=branding_json))
+    update_route = respx_mock.patch(url_builder.get_branding_url(branding_id))
+    update_route.mock(return_value=httpx.Response(200, json=branding_json))
+    delete_route = respx_mock.delete(url_builder.get_branding_url(branding_id))
+    delete_route.mock(return_value=httpx.Response(204))
+
+    created = await client.create_branding_async(
+        CreateBrandingParams(
+            name="Acme", logo=FileParam(name="logo.png", data=b"fake-png-bytes")
+        )
+    )
+    listed = await client.list_brandings_async()
+    fetched = await client.get_branding_async(
+        GetBrandingParams(branding_id=branding_id)
+    )
+    updated = await client.update_branding_async(
+        UpdateBrandingParams(branding_id=branding_id, primary_color="")
+    )
+    await client.delete_branding_async(DeleteBrandingParams(branding_id=branding_id))
+
+    assert created.get("id") == branding_id
+    assert created.get("is_default") is False
+    assert (
+        b'name="logo"; filename="logo.png"' in create_route.calls.last.request.content
+    )
+    assert listed.get("brandings", [])[0].get("id") == branding_id
+    assert fetched.get("id") == branding_id
+    assert updated.get("id") == branding_id
+    assert json.loads(update_route.calls.last.request.content.decode("utf-8")) == {
+        "primaryColor": ""
+    }
+    assert delete_route.called
+
+
+@pytest.mark.asyncio
+async def test_create_envelope_async_sends_no_branding_and_viewers(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    url = url_builder.envelope_url()
+    route = respx_mock.post(url)
+    route.mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "id": str(uuid.uuid4()),
+                "status": "created",
+                "documents": [],
+                "viewers": [{"email": "viewer@example.com", "name": "Vera Viewer"}],
+            },
+        )
+    )
+
+    response = await client.create_envelope_async(
+        CreateEnvelopeParams(
+            requester_name="John Doe",
+            no_branding=True,
+            viewers=[EnvelopeViewer(email="viewer@example.com", name="Vera Viewer")],
+            documents=[],
+        )
+    )
+
+    assert response.get("viewers", [])[0].get("email") == "viewer@example.com"
+    assert response.get("viewers", [])[0].get("preview_link") is None
+    assert json.loads(route.calls.last.request.content.decode("utf-8")) == {
+        "requesterName": "John Doe",
+        "documents": [],
+        "viewers": [{"email": "viewer@example.com", "name": "Vera Viewer"}],
+        "brandingId": None,
     }
 
 

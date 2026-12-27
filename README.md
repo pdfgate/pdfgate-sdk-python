@@ -80,6 +80,10 @@ Envelope methods (`create_envelope`, `get_envelope`, `send_envelope`,
 `create_embed_link` returns an `EmbedLinkResponse` with the signing `url` and
 its `expires_at`.
 
+Branding methods (`create_branding`, `get_branding`, `update_branding`) return
+a `PDFGateBranding`; `list_brandings` returns a `BrandingListResponse` with a
+`brandings` list; `delete_branding` returns `None`.
+
 Recipient methods (`create_recipient`, `get_recipient`, `update_recipient`,
 `request_recipient_signature`, `remove_recipient_signature`) return a
 `PDFGateRecipient`; `list_recipients` returns a `RecipientListResponse` with a
@@ -428,6 +432,137 @@ document triggers the `envelope.recipient.changed` webhook event with
 `sourceDocumentId`, `newRecipientId` and `previousRecipientId`. An event
 returned by `verify_signature` has these keys in snake_case
 (`source_document_id`, `new_recipient_id`, `previous_recipient_id`).
+
+## Set the email subject and message, and add viewers
+
+The signature request email can carry your own subject and message. Set
+`request_subject` and `request_note` on the envelope for every recipient, or on
+a recipient for that recipient only. A value on a recipient overrides the
+envelope's value and the default subject or text. The reminder emails use the
+same subject with `Reminder:` in front, and the same message.
+
+```python
+from pdfgate import (
+    CreateEnvelopeParams,
+    EnvelopeDocument,
+    EnvelopeRecipient,
+    EnvelopeViewer,
+)
+
+envelope = client.create_envelope(
+    CreateEnvelopeParams(
+        requester_name="John Doe",
+        request_subject="Please sign {{documentName}}",
+        request_note=(
+            "Hi {{recipientName}},\n"
+            "{{requesterName}} asks you to sign before Friday."
+        ),
+        viewers=[EnvelopeViewer(email="legal@example.com", name="Legal Team")],
+        documents=[
+            EnvelopeDocument(
+                source_document_id=document_id,
+                name="Employment Agreement",
+                recipients=[
+                    EnvelopeRecipient(email="anna@example.com", name="Anna Smith"),
+                    EnvelopeRecipient(
+                        email="mark@example.com",
+                        name="Mark Jones",
+                        request_subject="Your countersignature is needed",
+                        request_note="Mark, please countersign after Anna.",
+                    ),
+                ],
+            )
+        ],
+    )
+)
+
+print(envelope["viewers"])
+```
+
+- `request_subject` is one line of up to 200 characters. `request_note` is
+  plain text of up to 2,000 characters and keeps its line breaks.
+- The placeholders `{{documentName}}`, `{{recipientName}}` and
+  `{{requesterName}}` are replaced with the real values when the email is sent.
+  Any other placeholder is refused.
+- `viewers` are up to 10 people who do not sign. Each viewer gets an email when
+  a document of the envelope is completed, with a link to the signed documents
+  and their audit logs. A viewer cannot be a recipient of the envelope, and
+  viewers cannot be changed after the envelope is created. The link is returned
+  as `preview_link` on each viewer once a document is completed.
+
+## Branding
+
+A branding is a logo and an optional colour. An envelope with a branding shows
+them in its signing emails, on its signing page and in its audit log, in place
+of the PDFGate logo and colours.
+
+```python
+from pdfgate import (
+    CreateBrandingParams,
+    CreateEnvelopeParams,
+    DeleteBrandingParams,
+    EnvelopeDocument,
+    EnvelopeRecipient,
+    FileParam,
+    GetBrandingParams,
+    UpdateBrandingParams,
+)
+
+with open("logo.png", "rb") as logo_file:
+    branding = client.create_branding(
+        CreateBrandingParams(
+            name="Acme Corp",
+            logo=FileParam(name="logo.png", data=logo_file.read()),
+            primary_color="#0055d4",  # optional
+            is_default=True,  # optional
+            metadata={"brand": "acme"},  # optional
+        )
+    )
+
+envelope = client.create_envelope(
+    CreateEnvelopeParams(
+        requester_name="John Doe",
+        branding_id=branding["id"],
+        documents=[
+            EnvelopeDocument(
+                source_document_id=document_id,
+                name="Employment Agreement",
+                recipients=[
+                    EnvelopeRecipient(email="anna@example.com", name="Anna Smith")
+                ],
+            )
+        ],
+    )
+)
+
+brandings = client.list_brandings()["brandings"]
+fetched = client.get_branding(GetBrandingParams(branding_id=branding["id"]))
+
+# Only the fields you set change. Set a new `logo` to replace the image.
+updated = client.update_branding(
+    UpdateBrandingParams(
+        branding_id=branding["id"],
+        name="Acme",
+        primary_color="",  # an empty string removes the colour
+    )
+)
+
+client.delete_branding(DeleteBrandingParams(branding_id=branding["id"]))
+```
+
+- The logo must be a PNG or JPG file of 200 KB or less. Its width and its
+  height can be up to 2000 pixels each.
+- `primary_color` is a hex value such as `#0055d4` and must be dark enough for
+  white text.
+- The default branding is used for every envelope that is created without a
+  `branding_id`. Set `no_branding=True` on `CreateEnvelopeParams` to create an
+  envelope with no branding.
+- A change to a branding applies to every envelope that uses it, including
+  envelopes that were already sent. The address of a replaced logo keeps
+  working. The ending of `logo_url` follows the file type, so it changes when
+  a PNG is replaced with a JPG. The new image can take up to 10 minutes to
+  appear. When a branding is deleted, those envelopes show the PDFGate logo
+  and colours again.
 
 ## Managing recipients
 
