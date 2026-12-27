@@ -6,7 +6,9 @@ import httpx
 
 from pdfgate.dict_keys_converter import convert_camel_keys_to_snake
 from pdfgate.responses import (
+    BrandingListResponse,
     EmbedLinkResponse,
+    PDFGateBranding,
     PDFGateDocument,
     PDFGateEnvelope,
     PDFGateRecipient,
@@ -53,6 +55,18 @@ class ResponseBuilder:
         return cast(
             RecipientListResponse, ResponseBuilder.build_json_response(response)
         )
+
+    @staticmethod
+    def build_branding_response(response: httpx.Response) -> PDFGateBranding:
+        """Convert an HTTP response into a `PDFGateBranding`."""
+        return cast(PDFGateBranding, ResponseBuilder.build_json_response(response))
+
+    @staticmethod
+    def build_branding_list_response(
+        response: httpx.Response,
+    ) -> BrandingListResponse:
+        """Convert an HTTP response into a `BrandingListResponse`."""
+        return cast(BrandingListResponse, ResponseBuilder.build_json_response(response))
 
     @staticmethod
     def build_webhook_response(response: httpx.Response) -> WebhookResponse:

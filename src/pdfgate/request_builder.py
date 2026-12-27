@@ -2,6 +2,7 @@
 
 from dataclasses import asdict, dataclass
 from datetime import timedelta
+import json as json_module
 import mimetypes
 from typing import Any
 import httpx
@@ -12,10 +13,12 @@ from pdfgate.params import (
     AddFormFieldsParams,
     ChangeEnvelopeRecipientParams,
     CompressPDFParams,
+    CreateBrandingParams,
     CreateEmbedLinkParams,
     CreateEnvelopeParams,
     CreateRecipientParams,
     CreateWebhookParams,
+    DeleteBrandingParams,
     DeleteDocumentParams,
     DeleteRecipientParams,
     DeleteWebhookParams,
@@ -23,6 +26,7 @@ from pdfgate.params import (
     FileParam,
     FlattenPDFParams,
     GeneratePDFParams,
+    GetBrandingParams,
     GetDocumentParams,
     GetEnvelopeParams,
     GetRecipientParams,
@@ -33,6 +37,7 @@ from pdfgate.params import (
     RemoveRecipientSignatureParams,
     RequestRecipientSignatureParams,
     SendEnvelopeParams,
+    UpdateBrandingParams,
     UpdateRecipientParams,
     VoidEnvelopeParams,
     DeleteEnvelopeParams,
@@ -118,6 +123,26 @@ class RequestBuilder:
     def _json_patch_request(self, url: str, json: dict[str, Any]) -> httpx.Request:
         """Create a JSON PATCH request with standard headers."""
         return httpx.Request("PATCH", url=url, headers=self.get_headers(), json=json)
+
+    def _multipart_patch_request(
+        self, url: str, data: dict[str, Any] = {}, files: dict[str, Any] = {}
+    ) -> httpx.Request:
+        """Create a multipart PATCH request with standard headers."""
+        return httpx.Request(
+            "PATCH", url=url, headers=self.get_headers(), data=data, files=files
+        )
+
+    def _branding_form_fields(self, params_dict: dict[str, Any]) -> dict[str, str]:
+        """Turn the text fields of a branding into multipart form values."""
+        fields: dict[str, str] = {}
+        for key, value in params_dict.items():
+            if isinstance(value, bool):
+                fields[key] = "true" if value else "false"
+            elif isinstance(value, dict):
+                fields[key] = json_module.dumps(value)
+            else:
+                fields[key] = str(value)
+        return fields
 
     def _delete_request(self, url: str) -> httpx.Request:
         """Create a DELETE request with standard headers."""
@@ -275,6 +300,12 @@ class RequestBuilder:
         """Build a request to create a signing envelope."""
         url = self.url_builder.envelope_url()
         body = pdfgate_params_to_params_dict(params)
+        # ``no_branding`` is not a field of the API: it sends a null
+        # ``brandingId``, which asks for no branding. A left-out ``brandingId``
+        # takes the default branding of the account.
+        body.pop("noBranding", None)
+        if params.no_branding:
+            body["brandingId"] = None
         request = self._json_post_request(url=url, json=body)
         return PDFGateRequest(request=request)
 
@@ -324,6 +355,56 @@ class RequestBuilder:
             body["documentIds"] = params.document_ids
         body["newRecipientId"] = params.new_recipient_id
         request = self._json_post_request(url=url, json=body)
+        return PDFGateRequest(request=request)
+
+    def build_create_branding(self, params: CreateBrandingParams) -> PDFGateRequest:
+        """Build a multipart request to create a branding."""
+        url = self.url_builder.branding_url()
+        params_dict = pdfgate_params_to_params_dict(params)
+        logo_file_param = self._build_file_param(params_dict.pop("logo"), "logo")
+        request = self._multipart_post_request(
+            url=url,
+            data=self._branding_form_fields(params_dict),
+            files=logo_file_param,
+        )
+        return PDFGateRequest(request=request)
+
+    def build_list_brandings(self) -> PDFGateRequest:
+        """Build a request to list the brandings of the account."""
+        url = self.url_builder.list_brandings_url()
+        request = self._get_request(url=url)
+        return PDFGateRequest(request=request)
+
+    def build_get_branding(self, params: GetBrandingParams) -> PDFGateRequest:
+        """Build a request to fetch a branding by ID."""
+        url = self.url_builder.get_branding_url(params.branding_id)
+        request = self._get_request(url=url)
+        return PDFGateRequest(request=request)
+
+    def build_update_branding(self, params: UpdateBrandingParams) -> PDFGateRequest:
+        """Build a request to update a branding.
+
+        With a new logo the request is multipart, otherwise JSON. An empty
+        ``primary_color`` is sent as it is and removes the colour.
+        """
+        url = self.url_builder.get_branding_url(params.branding_id)
+        body = pdfgate_params_to_params_dict(params)
+        body.pop("brandingId", None)
+        if params.logo is not None:
+            logo_file_param = self._build_file_param(body.pop("logo"), "logo")
+            request = self._multipart_patch_request(
+                url=url,
+                data=self._branding_form_fields(body),
+                files=logo_file_param,
+            )
+        else:
+            request = self._json_patch_request(url=url, json=body)
+        return PDFGateRequest(request=request)
+
+    def build_delete_branding(self, params: DeleteBrandingParams) -> PDFGateRequest:
+        """Build a request to delete a branding by ID."""
+        url = self.url_builder.get_branding_url(params.branding_id)
+        request = self._delete_request(url)
         return PDFGateRequest(request=request)
 
     def build_create_recipient(self, params: CreateRecipientParams) -> PDFGateRequest:
