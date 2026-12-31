@@ -173,6 +173,17 @@ class EnvelopeViewerResponse(TypedDict, total=False):
     preview_link: str
 
 
+class EnvelopeTemplateResponse(TypedDict, total=False):
+    """The signing template an envelope was created from.
+
+    ``id`` is the ID of the signing template and ``version`` is the version
+    of the signing template when the envelope was created.
+    """
+
+    id: str
+    version: int
+
+
 class PDFGateEnvelope(TypedDict, total=False):
     """Typed dictionary representing a PDFGate envelope response.
 
@@ -180,6 +191,8 @@ class PDFGateEnvelope(TypedDict, total=False):
     has none. ``request_subject`` and ``request_note`` are the subject and
     the message of the signature request email set on the envelope, with
     their placeholders. ``viewers`` is absent when the envelope has none.
+    ``template`` is the signing template the envelope was created from.
+    Absent when the envelope was not created from a signing template.
     """
 
     id: str
@@ -196,6 +209,7 @@ class PDFGateEnvelope(TypedDict, total=False):
     request_subject: str
     request_note: str
     viewers: list[EnvelopeViewerResponse]
+    template: EnvelopeTemplateResponse
 
 
 class PDFGateBranding(TypedDict, total=False):
@@ -225,6 +239,104 @@ class BrandingListResponse(TypedDict, total=False):
     """Typed dictionary representing the brandings of an account."""
 
     brandings: list[PDFGateBranding]
+
+
+class SigningTemplateFieldOptionResponse(TypedDict, total=False):
+    """One choice of a select or radio field of a signing template.
+
+    ``page`` is the page of a radio button, starting from 1.
+    """
+
+    label: str
+    value: Any
+    page: int
+    button_value: str
+
+
+class SigningTemplateFieldResponse(TypedDict, total=False):
+    """A field of a signing template.
+
+    Everything after ``required`` is present only when it is set on the
+    field. ``required`` tells whether the recipient must fill in the field.
+    ``page`` is the page of the document the field is on, starting from 1.
+    ``format`` is the date and time format of a date, time or datetime field.
+    ``disabled`` tells whether the field is read-only for the recipient.
+    ``auto_fill`` tells whether a datetime field is filled in with the date
+    and time of signing. ``value`` is the value the field starts with.
+    """
+
+    name: str
+    type: DocumentFieldType
+    required: bool
+    page: int
+    description: str
+    format: str
+    max_length: int
+    disabled: bool
+    auto_fill: bool
+    checked: bool
+    value: Any
+    options: list[SigningTemplateFieldOptionResponse]
+
+
+class SigningTemplateRoleResponse(TypedDict, total=False):
+    """A role of a signing template document, with the fields its recipient
+    fills in.
+
+    ``name`` is the ``role`` to send for the recipient who takes this place.
+    """
+
+    name: str
+    fields: list[SigningTemplateFieldResponse]
+
+
+class SigningTemplateDocumentResponse(TypedDict, total=False):
+    """A document of a signing template.
+
+    ``document_id`` is the ID to send as ``document_id`` when an envelope is
+    created from the template. Every role in ``roles`` needs one recipient in
+    an envelope created from the template.
+    """
+
+    document_id: str
+    name: str
+    roles: list[SigningTemplateRoleResponse]
+
+
+class PDFGateSigningTemplate(TypedDict, total=False):
+    """Typed dictionary representing a PDFGate signing template.
+
+    A signing template is one or more documents with fillable fields and
+    roles, sent for signing more than once. Each envelope created from it
+    gets its own copy of the documents. ``version`` is the version of the
+    template that the latest envelope was created from. Absent until the
+    first envelope is created from the template.
+    """
+
+    id: str
+    name: str
+    version: int
+    documents: list[SigningTemplateDocumentResponse]
+    metadata: Optional[dict[str, Any]]
+    created_at: str
+    updated_at: str
+
+
+class SigningTemplatePagination(TypedDict, total=False):
+    """The paging of a list of signing templates."""
+
+    page: int
+    limit: int
+    total_records: int
+    total_pages: int
+
+
+class SigningTemplateListResponse(TypedDict, total=False):
+    """Typed dictionary representing a page of the signing templates of an
+    account."""
+
+    signing_templates: list[PDFGateSigningTemplate]
+    pagination: SigningTemplatePagination
 
 
 class RecipientStoredSignature(TypedDict, total=False):

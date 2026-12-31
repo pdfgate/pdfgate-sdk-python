@@ -84,6 +84,12 @@ Branding methods (`create_branding`, `get_branding`, `update_branding`) return
 a `PDFGateBranding`; `list_brandings` returns a `BrandingListResponse` with a
 `brandings` list; `delete_branding` returns `None`.
 
+Signing template methods (`create_signing_template`, `get_signing_template`,
+`update_signing_template`) return a `PDFGateSigningTemplate`;
+`list_signing_templates` returns a `SigningTemplateListResponse` with a
+`signing_templates` list and the `pagination`; `delete_signing_template`
+returns `None`. `create_signing_template_envelope` returns a `PDFGateEnvelope`.
+
 Recipient methods (`create_recipient`, `get_recipient`, `update_recipient`,
 `request_recipient_signature`, `remove_recipient_signature`) return a
 `PDFGateRecipient`; `list_recipients` returns a `RecipientListResponse` with a
@@ -563,6 +569,101 @@ client.delete_branding(DeleteBrandingParams(branding_id=branding["id"]))
   a PNG is replaced with a JPG. The new image can take up to 10 minutes to
   appear. When a branding is deleted, those envelopes show the PDFGate logo
   and colours again.
+
+## Signing templates
+
+A signing template holds one or more documents with their fillable fields and
+roles, and is sent for signing more than once. You create the template once
+from stored documents and create an envelope from it for each set of
+recipients.
+
+```python
+from pdfgate import (
+    CreateSigningTemplateEnvelopeParams,
+    CreateSigningTemplateParams,
+    DeleteSigningTemplateParams,
+    GetSigningTemplateParams,
+    ListSigningTemplatesParams,
+    SendEnvelopeParams,
+    SigningTemplateDocument,
+    SigningTemplateEnvelopeDocument,
+    SigningTemplateEnvelopeRecipient,
+    UpdateSigningTemplateParams,
+)
+
+template = client.create_signing_template(
+    CreateSigningTemplateParams(
+        name="Employment contract",
+        documents=[
+            SigningTemplateDocument(source_document_id=document_id, name="Contract")
+        ],
+        metadata={"department": "hr"},  # optional
+    )
+)
+
+# Each document lists its roles, and each role lists its fields.
+document = template["documents"][0]
+print(document["document_id"], [role["name"] for role in document["roles"]])
+
+envelope = client.create_signing_template_envelope(
+    CreateSigningTemplateEnvelopeParams(
+        signing_template_id=template["id"],
+        requester_name="John Doe",
+        documents=[
+            SigningTemplateEnvelopeDocument(
+                document_id=document["document_id"],
+                recipients=[
+                    SigningTemplateEnvelopeRecipient(
+                        role="employee", email="anna@example.com", name="Anna Smith"
+                    ),
+                    SigningTemplateEnvelopeRecipient(
+                        role="manager", email="john@example.com", name="John Doe"
+                    ),
+                ],
+            )
+        ],
+    )
+)
+print(envelope["template"])  # {"id": "TEMPLATE_ID", "version": 1}
+
+client.send_envelope(SendEnvelopeParams(envelope_id=envelope["id"]))
+
+listed = client.list_signing_templates(ListSigningTemplatesParams(page=1, limit=20))
+signing_templates, pagination = listed["signing_templates"], listed["pagination"]
+fetched = client.get_signing_template(
+    GetSigningTemplateParams(signing_template_id=template["id"])
+)
+
+# Only the fields you set change. `documents` replaces every document of the template.
+updated = client.update_signing_template(
+    UpdateSigningTemplateParams(
+        signing_template_id=template["id"],
+        name="Employment contract 2026",
+    )
+)
+
+client.delete_signing_template(
+    DeleteSigningTemplateParams(signing_template_id=template["id"])
+)
+```
+
+- A source document must be a stored document with fillable fields. The
+  template gets its own copy, so a later change or deletion of the source
+  document does not change the template.
+- The roles of a template document come from the `role` of its fields. A
+  document whose fields have no role gets one role named `Recipient 1`.
+- `create_signing_template_envelope` takes the parameters of
+  `create_envelope`, with each document named by the `document_id` it has in
+  the template. The request must include every document of the template, each
+  recipient needs a `role` of its document, and every role needs exactly one
+  recipient.
+- The envelope gets its own copy of every document and is created in the
+  `created` status, so it is sent with `send_envelope`. Its `template` holds
+  the ID of the template and the version it had when the envelope was created.
+- The version goes up by one when an envelope is created after the documents,
+  the roles or the fields of the template changed. A template has no `version`
+  until its first envelope.
+- Signing templates built in the dashboard are returned by these methods too.
 
 ## Managing recipients
 

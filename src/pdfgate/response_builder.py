@@ -12,7 +12,9 @@ from pdfgate.responses import (
     PDFGateDocument,
     PDFGateEnvelope,
     PDFGateRecipient,
+    PDFGateSigningTemplate,
     RecipientListResponse,
+    SigningTemplateListResponse,
     WebhookResponse,
 )
 
@@ -67,6 +69,24 @@ class ResponseBuilder:
     ) -> BrandingListResponse:
         """Convert an HTTP response into a `BrandingListResponse`."""
         return cast(BrandingListResponse, ResponseBuilder.build_json_response(response))
+
+    @staticmethod
+    def build_signing_template_response(
+        response: httpx.Response,
+    ) -> PDFGateSigningTemplate:
+        """Convert an HTTP response into a `PDFGateSigningTemplate`."""
+        return cast(
+            PDFGateSigningTemplate, ResponseBuilder.build_json_response(response)
+        )
+
+    @staticmethod
+    def build_signing_template_list_response(
+        response: httpx.Response,
+    ) -> SigningTemplateListResponse:
+        """Convert an HTTP response into a `SigningTemplateListResponse`."""
+        return cast(
+            SigningTemplateListResponse, ResponseBuilder.build_json_response(response)
+        )
 
     @staticmethod
     def build_webhook_response(response: httpx.Response) -> WebhookResponse:
