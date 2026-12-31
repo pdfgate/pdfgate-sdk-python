@@ -192,6 +192,46 @@ class URLBuilder:
         """
         return f"{self.domain}/brandings"
 
+    def signing_template_url(self) -> str:
+        """Build the URL for creating a signing template.
+
+        Returns:
+            Full URL to create a signing template.
+        """
+        return f"{self.domain}/signing-template"
+
+    def get_signing_template_url(self, signing_template_id: str) -> str:
+        """Build the URL for fetching, updating or deleting a signing template.
+
+        Args:
+            signing_template_id:
+                ID of the signing template.
+
+        Returns:
+            Full URL to fetch, update or delete a signing template.
+        """
+        return f"{self.domain}/signing-template/{signing_template_id}"
+
+    def list_signing_templates_url(self) -> str:
+        """Build the URL for listing the signing templates of the account.
+
+        Returns:
+            Full URL to list signing templates.
+        """
+        return f"{self.domain}/signing-templates"
+
+    def signing_template_envelope_url(self, signing_template_id: str) -> str:
+        """Build the URL for creating an envelope from a signing template.
+
+        Args:
+            signing_template_id:
+                ID of the signing template.
+
+        Returns:
+            Full URL to create an envelope from a signing template.
+        """
+        return f"{self.domain}/signing-template/{signing_template_id}/envelope"
+
     def recipient_url(self) -> str:
         """Build the URL for creating a stored recipient.
 

@@ -3,7 +3,7 @@ import hashlib
 import hmac
 import json
 import random
-from typing import TypedDict, Union
+from typing import Any, TypedDict, Union
 import uuid
 import httpx
 import pytest
@@ -23,11 +23,14 @@ from pdfgate.params import (
     CreateEmbedLinkParams,
     CreateEnvelopeParams,
     CreateRecipientParams,
+    CreateSigningTemplateEnvelopeParams,
+    CreateSigningTemplateParams,
     CreateWebhookParams,
     DeleteBrandingParams,
     DeleteDocumentParams,
     DeleteEnvelopeParams,
     DeleteRecipientParams,
+    DeleteSigningTemplateParams,
     DeleteWebhookParams,
     EnvelopeDocument,
     EnvelopeRecipient,
@@ -40,14 +43,20 @@ from pdfgate.params import (
     GetDocumentParams,
     GetEnvelopeParams,
     GetRecipientParams,
+    GetSigningTemplateParams,
     GetWebhookParams,
     ListRecipientsParams,
+    ListSigningTemplatesParams,
     ManualFormField,
     RemoveRecipientSignatureParams,
     RequestRecipientSignatureParams,
     SendEnvelopeParams,
+    SigningTemplateDocument,
+    SigningTemplateEnvelopeDocument,
+    SigningTemplateEnvelopeRecipient,
     UpdateBrandingParams,
     UpdateRecipientParams,
+    UpdateSigningTemplateParams,
     VoidEnvelopeParams,
     UploadFileParams,
     WatermarkPDFParams,
@@ -1262,6 +1271,712 @@ async def test_create_envelope_async_sends_no_branding_and_viewers(
         "viewers": [{"email": "viewer@example.com", "name": "Vera Viewer"}],
         "brandingId": None,
     }
+
+
+SIGNING_TEMPLATE_JSON = {
+    "id": "tpl_123",
+    "name": "Employment contract",
+    "version": 2,
+    "documents": [
+        {
+            "documentId": "tdoc_123",
+            "name": "Contract",
+            "roles": [
+                {
+                    "name": "employee",
+                    "fields": [
+                        {
+                            "name": "employee_name",
+                            "type": "text",
+                            "required": True,
+                            "page": 1,
+                            "maxLength": 80,
+                            "disabled": False,
+                        },
+                        {
+                            "name": "start_date",
+                            "type": "date",
+                            "required": True,
+                            "page": 1,
+                            "format": "dd/mm/yyyy",
+                            "autoFill": False,
+                            "disabled": False,
+                        },
+                        {
+                            "name": "contract_type",
+                            "type": "radio",
+                            "required": False,
+                            "options": [
+                                {
+                                    "label": "Full time",
+                                    "value": "full",
+                                    "page": 1,
+                                    "buttonValue": "full_time",
+                                }
+                            ],
+                        },
+                    ],
+                },
+                {
+                    "name": "manager",
+                    "fields": [
+                        {
+                            "name": "manager_signature",
+                            "type": "signature",
+                            "required": True,
+                            "page": 2,
+                        }
+                    ],
+                },
+            ],
+        }
+    ],
+    "metadata": {"department": "hr"},
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-02T00:00:00.000Z",
+}
+
+
+def test_create_signing_template_posts_name_documents_and_metadata(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    url = url_builder.signing_template_url()
+    route = respx_mock.post(url)
+    route.mock(return_value=httpx.Response(201, json=SIGNING_TEMPLATE_JSON))
+
+    response = client.create_signing_template(
+        CreateSigningTemplateParams(
+            name="Employment contract",
+            documents=[
+                SigningTemplateDocument(source_document_id="doc_123", name="Contract")
+            ],
+            metadata={"department": "hr"},
+        )
+    )
+
+    assert isinstance(response, dict)
+    assert response.get("id") == "tpl_123"
+    assert response.get("name") == "Employment contract"
+    assert response.get("version") == 2
+    assert response.get("metadata") == {"department": "hr"}
+    assert response.get("created_at") == "2026-01-01T00:00:00.000Z"
+    assert response.get("updated_at") == "2026-01-02T00:00:00.000Z"
+    documents = response.get("documents", [])
+    assert len(documents) == 1
+    assert documents[0].get("document_id") == "tdoc_123"
+    assert documents[0].get("name") == "Contract"
+    roles = documents[0].get("roles", [])
+    assert [role.get("name") for role in roles] == ["employee", "manager"]
+    employee_fields = roles[0].get("fields", [])
+    assert employee_fields[0] == {
+        "name": "employee_name",
+        "type": "text",
+        "required": True,
+        "page": 1,
+        "max_length": 80,
+        "disabled": False,
+    }
+    assert employee_fields[1].get("format") == "dd/mm/yyyy"
+    assert employee_fields[1].get("auto_fill") is False
+    assert employee_fields[2].get("options") == [
+        {"label": "Full time", "value": "full", "page": 1, "button_value": "full_time"}
+    ]
+    assert roles[1].get("fields", [])[0].get("type") == "signature"
+    request = route.calls.last.request
+    assert request.method == "POST"
+    assert request.url.path == "/signing-template"
+    assert request.headers["content-type"] == "application/json"
+    assert json.loads(request.content.decode("utf-8")) == {
+        "name": "Employment contract",
+        "documents": [{"sourceDocumentId": "doc_123", "name": "Contract"}],
+        "metadata": {"department": "hr"},
+    }
+
+
+def test_create_signing_template_leaves_out_metadata_when_not_given(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    url = url_builder.signing_template_url()
+    route = respx_mock.post(url)
+    route.mock(return_value=httpx.Response(201, json=SIGNING_TEMPLATE_JSON))
+
+    client.create_signing_template(
+        CreateSigningTemplateParams(
+            name="Employment contract",
+            documents=[
+                SigningTemplateDocument(source_document_id="doc_123", name="Contract"),
+                SigningTemplateDocument(source_document_id="doc_456", name="Annex"),
+            ],
+        )
+    )
+
+    assert json.loads(route.calls.last.request.content.decode("utf-8")) == {
+        "name": "Employment contract",
+        "documents": [
+            {"sourceDocumentId": "doc_123", "name": "Contract"},
+            {"sourceDocumentId": "doc_456", "name": "Annex"},
+        ],
+    }
+
+
+def test_list_signing_templates_sends_no_query_string_without_params(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    url = url_builder.list_signing_templates_url()
+    route = respx_mock.get(url)
+    route.mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "signingTemplates": [SIGNING_TEMPLATE_JSON],
+                "pagination": {
+                    "page": 1,
+                    "limit": 20,
+                    "totalRecords": 1,
+                    "totalPages": 1,
+                },
+            },
+        )
+    )
+
+    response = client.list_signing_templates()
+
+    signing_templates = response.get("signing_templates", [])
+    assert len(signing_templates) == 1
+    assert signing_templates[0].get("id") == "tpl_123"
+    assert signing_templates[0].get("documents", [])[0].get("document_id") == "tdoc_123"
+    assert response.get("pagination") == {
+        "page": 1,
+        "limit": 20,
+        "total_records": 1,
+        "total_pages": 1,
+    }
+    request = route.calls.last.request
+    assert request.method == "GET"
+    assert request.url.path == "/signing-templates"
+    assert request.url.query == b""
+    assert request.content == b""
+
+
+@pytest.mark.parametrize(
+    "params, expected_query",
+    [
+        (ListSigningTemplatesParams(), b""),
+        (ListSigningTemplatesParams(page=3), b"page=3"),
+        (ListSigningTemplatesParams(limit=5), b"limit=5"),
+        (ListSigningTemplatesParams(page=2, limit=50), b"page=2&limit=50"),
+    ],
+)
+def test_list_signing_templates_sends_page_and_limit_as_query_params(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+    params: ListSigningTemplatesParams,
+    expected_query: bytes,
+) -> None:
+    url = url_builder.list_signing_templates_url()
+    route = respx_mock.get(url)
+    route.mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "signingTemplates": [],
+                "pagination": {
+                    "page": 1,
+                    "limit": 20,
+                    "totalRecords": 0,
+                    "totalPages": 0,
+                },
+            },
+        )
+    )
+
+    response = client.list_signing_templates(params)
+
+    assert response.get("signing_templates") == []
+    request = route.calls.last.request
+    assert request.method == "GET"
+    assert request.url.path == "/signing-templates"
+    assert request.url.query == expected_query
+
+
+def test_get_signing_template_parses_a_template_without_version_and_updated_at(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    url = url_builder.get_signing_template_url("tpl_123")
+    route = respx_mock.get(url)
+    response_json = {
+        key: value
+        for key, value in SIGNING_TEMPLATE_JSON.items()
+        if key not in ("version", "updatedAt", "metadata")
+    }
+    route.mock(return_value=httpx.Response(200, json=response_json))
+
+    response = client.get_signing_template(
+        GetSigningTemplateParams(signing_template_id="tpl_123")
+    )
+
+    assert response.get("id") == "tpl_123"
+    assert response.get("name") == "Employment contract"
+    assert "version" not in response
+    assert "updated_at" not in response
+    assert "metadata" not in response
+    assert response.get("created_at") == "2026-01-01T00:00:00.000Z"
+    roles = response.get("documents", [])[0].get("roles", [])
+    assert roles[1].get("fields", [])[0].get("type") == "signature"
+    request = route.calls.last.request
+    assert request.method == "GET"
+    assert request.url.path == "/signing-template/tpl_123"
+    assert request.content == b""
+
+
+@pytest.mark.parametrize(
+    "params, expected_body",
+    [
+        (
+            UpdateSigningTemplateParams(
+                signing_template_id="tpl_123", name="Employment contract 2026"
+            ),
+            {"name": "Employment contract 2026"},
+        ),
+        (
+            UpdateSigningTemplateParams(
+                signing_template_id="tpl_123",
+                metadata={"department": "hr", "year": "2026"},
+            ),
+            {"metadata": {"department": "hr", "year": "2026"}},
+        ),
+        (
+            UpdateSigningTemplateParams(
+                signing_template_id="tpl_123",
+                documents=[
+                    SigningTemplateDocument(
+                        source_document_id="doc_456", name="Contract"
+                    )
+                ],
+            ),
+            {"documents": [{"sourceDocumentId": "doc_456", "name": "Contract"}]},
+        ),
+        (UpdateSigningTemplateParams(signing_template_id="tpl_123"), {}),
+    ],
+)
+def test_update_signing_template_sends_patch_with_only_the_given_fields(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+    params: UpdateSigningTemplateParams,
+    expected_body: dict[str, Any],
+) -> None:
+    url = url_builder.get_signing_template_url("tpl_123")
+    route = respx_mock.patch(url)
+    route.mock(return_value=httpx.Response(200, json=SIGNING_TEMPLATE_JSON))
+
+    response = client.update_signing_template(params)
+
+    assert response.get("id") == "tpl_123"
+    assert response.get("updated_at") == "2026-01-02T00:00:00.000Z"
+    request = route.calls.last.request
+    assert request.method == "PATCH"
+    assert request.url.path == "/signing-template/tpl_123"
+    assert request.headers["content-type"] == "application/json"
+    request_body = json.loads(request.content.decode("utf-8"))
+    assert request_body == expected_body
+    assert "signingTemplateId" not in request_body
+
+
+def test_delete_signing_template_sends_delete_request_without_body(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    url = url_builder.get_signing_template_url("tpl_123")
+    route = respx_mock.delete(url)
+    route.mock(return_value=httpx.Response(204))
+
+    client.delete_signing_template(
+        DeleteSigningTemplateParams(signing_template_id="tpl_123")
+    )
+
+    assert route.called
+    request = route.calls.last.request
+    assert request.method == "DELETE"
+    assert request.url.path == "/signing-template/tpl_123"
+    assert request.content == b""
+
+
+def test_create_signing_template_envelope_posts_without_template_id_in_body(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    url = url_builder.signing_template_envelope_url("tpl_123")
+    route = respx_mock.post(url)
+    route.mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "id": "env_123",
+                "status": "created",
+                "template": {"id": "tpl_123", "version": 2},
+                "documents": [
+                    {
+                        "sourceDocumentId": "edoc_123",
+                        "recipients": [
+                            {
+                                "recipientId": "rec_456",
+                                "email": "anna@example.com",
+                                "status": "pending",
+                                "signingOrder": 1,
+                                "fields": [],
+                            }
+                        ],
+                        "status": "pending",
+                    }
+                ],
+                "createdAt": datetime.now().isoformat(),
+            },
+        )
+    )
+
+    response = client.create_signing_template_envelope(
+        CreateSigningTemplateEnvelopeParams(
+            signing_template_id="tpl_123",
+            requester_name="John Doe",
+            request_subject="Please sign {{documentName}}",
+            request_note="Hi {{recipientName}},\nplease sign.",
+            expires_in_days=30,
+            branding_id="brand_123",
+            viewers=[EnvelopeViewer(email="vera@example.com", name="Vera Viewer")],
+            metadata={"customer": "cus_123"},
+            documents=[
+                SigningTemplateEnvelopeDocument(
+                    document_id="tdoc_123",
+                    name="Contract for Anna",
+                    recipients=[
+                        SigningTemplateEnvelopeRecipient(
+                            role="employee",
+                            email="anna@example.com",
+                            name="Anna Smith",
+                            signing_order=1,
+                            embedded=True,
+                            reminder_interval_days=3,
+                            reminder_attempts=2,
+                            request_subject="Anna, please sign",
+                            request_note="A note for Anna.",
+                        ),
+                        SigningTemplateEnvelopeRecipient(
+                            role="manager",
+                            recipient_id="rec_123",
+                            signing_order=2,
+                            auto_sign=True,
+                            send_signed_copy=False,
+                        ),
+                    ],
+                )
+            ],
+        )
+    )
+
+    assert response.get("id") == "env_123"
+    assert response.get("status") == "created"
+    assert response.get("template") == {"id": "tpl_123", "version": 2}
+    documents = response.get("documents", [])
+    assert documents[0].get("source_document_id") == "edoc_123"
+    request = route.calls.last.request
+    assert request.method == "POST"
+    assert request.url.path == "/signing-template/tpl_123/envelope"
+    assert request.headers["content-type"] == "application/json"
+    request_body = json.loads(request.content.decode("utf-8"))
+    assert request_body == {
+        "requesterName": "John Doe",
+        "requestSubject": "Please sign {{documentName}}",
+        "requestNote": "Hi {{recipientName}},\nplease sign.",
+        "expiresInDays": 30,
+        "brandingId": "brand_123",
+        "viewers": [{"email": "vera@example.com", "name": "Vera Viewer"}],
+        "metadata": {"customer": "cus_123"},
+        "documents": [
+            {
+                "documentId": "tdoc_123",
+                "name": "Contract for Anna",
+                "recipients": [
+                    {
+                        "role": "employee",
+                        "email": "anna@example.com",
+                        "name": "Anna Smith",
+                        "signingOrder": 1,
+                        "embedded": True,
+                        "reminderIntervalDays": 3,
+                        "reminderAttempts": 2,
+                        "requestSubject": "Anna, please sign",
+                        "requestNote": "A note for Anna.",
+                    },
+                    {
+                        "role": "manager",
+                        "recipientId": "rec_123",
+                        "signingOrder": 2,
+                        "autoSign": True,
+                        "sendSignedCopy": False,
+                    },
+                ],
+            }
+        ],
+    }
+    assert "signingTemplateId" not in request_body
+    assert "id" not in request_body
+
+
+def test_create_signing_template_envelope_leaves_out_optional_fields_by_default(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    url = url_builder.signing_template_envelope_url("tpl_123")
+    route = respx_mock.post(url)
+    route.mock(
+        return_value=httpx.Response(
+            201, json={"id": "env_123", "status": "created", "documents": []}
+        )
+    )
+
+    client.create_signing_template_envelope(
+        CreateSigningTemplateEnvelopeParams(
+            signing_template_id="tpl_123",
+            requester_name="John Doe",
+            documents=[
+                SigningTemplateEnvelopeDocument(
+                    document_id="tdoc_123",
+                    recipients=[
+                        SigningTemplateEnvelopeRecipient(
+                            role="employee", recipient_id="rec_123"
+                        )
+                    ],
+                )
+            ],
+        )
+    )
+
+    assert json.loads(route.calls.last.request.content.decode("utf-8")) == {
+        "requesterName": "John Doe",
+        "documents": [
+            {
+                "documentId": "tdoc_123",
+                "recipients": [{"role": "employee", "recipientId": "rec_123"}],
+            }
+        ],
+    }
+
+
+@pytest.mark.parametrize("branding_id", [None, "some-branding-id"])
+def test_create_signing_template_envelope_no_branding_sends_null_branding_id(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+    branding_id: Union[str, None],
+) -> None:
+    url = url_builder.signing_template_envelope_url("tpl_123")
+    route = respx_mock.post(url)
+    route.mock(
+        return_value=httpx.Response(
+            201, json={"id": "env_123", "status": "created", "documents": []}
+        )
+    )
+
+    client.create_signing_template_envelope(
+        CreateSigningTemplateEnvelopeParams(
+            signing_template_id="tpl_123",
+            requester_name="John Doe",
+            branding_id=branding_id,
+            no_branding=True,
+            documents=[
+                SigningTemplateEnvelopeDocument(
+                    document_id="tdoc_123",
+                    recipients=[
+                        SigningTemplateEnvelopeRecipient(
+                            role="employee", recipient_id="rec_123"
+                        )
+                    ],
+                )
+            ],
+        )
+    )
+
+    assert json.loads(route.calls.last.request.content.decode("utf-8")) == {
+        "requesterName": "John Doe",
+        "documents": [
+            {
+                "documentId": "tdoc_123",
+                "recipients": [{"role": "employee", "recipientId": "rec_123"}],
+            }
+        ],
+        "brandingId": None,
+    }
+
+
+def test_envelope_not_created_from_a_signing_template_has_no_template(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    url = url_builder.get_envelope_url("env_123")
+    respx_mock.get(url).mock(
+        return_value=httpx.Response(
+            200, json={"id": "env_123", "status": "created", "documents": []}
+        )
+    )
+
+    response = client.get_envelope(GetEnvelopeParams(envelope_id="env_123"))
+
+    assert "template" not in response
+    assert response.get("template") is None
+
+
+def test_get_envelope_parses_the_template_of_the_envelope(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    url = url_builder.get_envelope_url("env_123")
+    respx_mock.get(url).mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "id": "env_123",
+                "status": "in_progress",
+                "documents": [],
+                "template": {"id": "tpl_123", "version": 3},
+            },
+        )
+    )
+
+    response = client.get_envelope(GetEnvelopeParams(envelope_id="env_123"))
+
+    template = response.get("template", {})
+    assert template.get("id") == "tpl_123"
+    assert template.get("version") == 3
+
+
+@pytest.mark.asyncio
+async def test_signing_template_async_methods(
+    client: PDFGate,
+    url_builder: URLBuilder,
+    respx_mock: respx.MockRouter,
+) -> None:
+    create_route = respx_mock.post(url_builder.signing_template_url())
+    create_route.mock(return_value=httpx.Response(201, json=SIGNING_TEMPLATE_JSON))
+    list_route = respx_mock.get(url_builder.list_signing_templates_url())
+    list_route.mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                "signingTemplates": [SIGNING_TEMPLATE_JSON],
+                "pagination": {
+                    "page": 2,
+                    "limit": 1,
+                    "totalRecords": 2,
+                    "totalPages": 2,
+                },
+            },
+        )
+    )
+    get_route = respx_mock.get(url_builder.get_signing_template_url("tpl_123"))
+    get_route.mock(return_value=httpx.Response(200, json=SIGNING_TEMPLATE_JSON))
+    update_route = respx_mock.patch(url_builder.get_signing_template_url("tpl_123"))
+    update_route.mock(return_value=httpx.Response(200, json=SIGNING_TEMPLATE_JSON))
+    delete_route = respx_mock.delete(url_builder.get_signing_template_url("tpl_123"))
+    delete_route.mock(return_value=httpx.Response(204))
+    envelope_route = respx_mock.post(
+        url_builder.signing_template_envelope_url("tpl_123")
+    )
+    envelope_route.mock(
+        return_value=httpx.Response(
+            201,
+            json={
+                "id": "env_123",
+                "status": "created",
+                "documents": [],
+                "template": {"id": "tpl_123", "version": 2},
+            },
+        )
+    )
+
+    created = await client.create_signing_template_async(
+        CreateSigningTemplateParams(
+            name="Employment contract",
+            documents=[
+                SigningTemplateDocument(source_document_id="doc_123", name="Contract")
+            ],
+        )
+    )
+    listed_all = await client.list_signing_templates_async()
+    query_without_params = list_route.calls.last.request.url.query
+    listed = await client.list_signing_templates_async(
+        ListSigningTemplatesParams(page=2, limit=1)
+    )
+    fetched = await client.get_signing_template_async(
+        GetSigningTemplateParams(signing_template_id="tpl_123")
+    )
+    updated = await client.update_signing_template_async(
+        UpdateSigningTemplateParams(
+            signing_template_id="tpl_123", name="Employment contract 2026"
+        )
+    )
+    envelope = await client.create_signing_template_envelope_async(
+        CreateSigningTemplateEnvelopeParams(
+            signing_template_id="tpl_123",
+            requester_name="John Doe",
+            no_branding=True,
+            documents=[
+                SigningTemplateEnvelopeDocument(
+                    document_id="tdoc_123",
+                    recipients=[
+                        SigningTemplateEnvelopeRecipient(
+                            role="employee", recipient_id="rec_123"
+                        )
+                    ],
+                )
+            ],
+        )
+    )
+    await client.delete_signing_template_async(
+        DeleteSigningTemplateParams(signing_template_id="tpl_123")
+    )
+
+    assert created.get("id") == "tpl_123"
+    assert json.loads(create_route.calls.last.request.content.decode("utf-8")) == {
+        "name": "Employment contract",
+        "documents": [{"sourceDocumentId": "doc_123", "name": "Contract"}],
+    }
+    assert listed_all.get("signing_templates", [])[0].get("id") == "tpl_123"
+    assert query_without_params == b""
+    assert listed.get("pagination", {}).get("total_records") == 2
+    assert list_route.calls.last.request.url.query == b"page=2&limit=1"
+    assert fetched.get("version") == 2
+    assert updated.get("id") == "tpl_123"
+    assert json.loads(update_route.calls.last.request.content.decode("utf-8")) == {
+        "name": "Employment contract 2026"
+    }
+    assert envelope.get("template") == {"id": "tpl_123", "version": 2}
+    assert json.loads(envelope_route.calls.last.request.content.decode("utf-8")) == {
+        "requesterName": "John Doe",
+        "documents": [
+            {
+                "documentId": "tdoc_123",
+                "recipients": [{"role": "employee", "recipientId": "rec_123"}],
+            }
+        ],
+        "brandingId": None,
+    }
+    assert delete_route.called
+    assert delete_route.calls.last.request.content == b""
 
 
 def test_create_recipient_sends_correct_json(

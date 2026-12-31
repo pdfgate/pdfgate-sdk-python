@@ -511,6 +511,137 @@ class DeleteBrandingParams(PDFGateParams):
 
 
 @dataclass
+class SigningTemplateDocument(PDFGateParams):
+    """A stored document that a signing template takes a copy of.
+
+    ``source_document_id`` is the ID of a stored document with fillable
+    fields. The template gets its own copy of the document and of its fields.
+    ``name`` is the name of the document inside the signing template and its
+    envelopes.
+    """
+
+    source_document_id: str
+    name: str
+
+
+@dataclass
+class CreateSigningTemplateParams(PDFGateParams):
+    """Parameters for creating a signing template.
+
+    ``name`` is the name of the signing template. ``documents`` are the stored
+    documents to copy into the template, each with a ``source_document_id``
+    and a ``name``.
+    """
+
+    name: str
+    documents: list["SigningTemplateDocument"]
+    metadata: Optional[dict] = None
+
+
+@dataclass
+class ListSigningTemplatesParams(PDFGateParams):
+    """Parameters for listing the signing templates of the account.
+
+    ``page`` is the page to return, starting from 1. Defaults to 1. ``limit``
+    is the number of signing templates per page, from 1 to 100. Defaults to
+    20.
+    """
+
+    page: Optional[int] = None
+    limit: Optional[int] = None
+
+
+@dataclass
+class GetSigningTemplateParams(PDFGateParams):
+    """Parameters for fetching a signing template by ID."""
+
+    signing_template_id: str
+
+
+@dataclass
+class UpdateSigningTemplateParams(PDFGateParams):
+    """Parameters for updating a signing template. Only the fields you set
+    change, and at least one of ``name``, ``metadata`` and ``documents`` is
+    needed.
+
+    ``metadata`` replaces the stored metadata as a whole. ``documents``
+    replaces every document of the template with new copies. Each new document
+    gets a new ``document_id``.
+    """
+
+    signing_template_id: str
+    name: Optional[str] = None
+    metadata: Optional[dict] = None
+    documents: Optional[list["SigningTemplateDocument"]] = None
+
+
+@dataclass
+class DeleteSigningTemplateParams(PDFGateParams):
+    """Parameters for deleting a signing template by ID."""
+
+    signing_template_id: str
+
+
+@dataclass
+class SigningTemplateEnvelopeRecipient(PDFGateParams):
+    """A recipient of an envelope created from a signing template.
+
+    ``role`` is the role of the template document that this recipient takes.
+    The other fields are the ones of ``EnvelopeRecipient``.
+    """
+
+    role: str
+    email: Optional[str] = None
+    name: Optional[str] = None
+    recipient_id: Optional[str] = None
+    reminder_interval_days: Optional[int] = None
+    reminder_attempts: Optional[int] = None
+    embedded: Optional[bool] = None
+    signing_order: Optional[int] = None
+    auto_sign: Optional[bool] = None
+    send_signed_copy: Optional[bool] = None
+    request_subject: Optional[str] = None
+    request_note: Optional[str] = None
+
+
+@dataclass
+class SigningTemplateEnvelopeDocument(PDFGateParams):
+    """A document of an envelope created from a signing template.
+
+    ``document_id`` is the ``document_id`` of the document in the signing
+    template. ``recipients`` holds one recipient for each role of the template
+    document. ``name`` is the name of the document in the envelope. Defaults
+    to its name in the template.
+    """
+
+    document_id: str
+    recipients: list["SigningTemplateEnvelopeRecipient"]
+    name: Optional[str] = None
+
+
+@dataclass
+class CreateSigningTemplateEnvelopeParams(PDFGateParams):
+    """Parameters for creating an envelope from a signing template.
+
+    The parameters of ``CreateEnvelopeParams``, with the documents named by
+    the ``document_id`` they have in the signing template.
+    ``signing_template_id`` is the signing template ID. ``documents`` holds
+    every document of the signing template, each one once.
+    """
+
+    signing_template_id: str
+    documents: list["SigningTemplateEnvelopeDocument"]
+    requester_name: str
+    metadata: Optional[dict] = None
+    expires_in_days: Optional[int] = None
+    branding_id: Optional[str] = None
+    no_branding: bool = False
+    request_subject: Optional[str] = None
+    request_note: Optional[str] = None
+    viewers: Optional[list["EnvelopeViewer"]] = None
+
+
+@dataclass
 class CreateRecipientParams(PDFGateParams):
     """Parameters for storing a recipient in your account.
 

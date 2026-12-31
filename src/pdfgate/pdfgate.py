@@ -1,4 +1,4 @@
-from typing import Any
+from typing import Any, Optional
 
 from pdfgate.http_client import PDFGateHTTPClientAsync, PDFGateHTTPClientSync
 from pdfgate.request_builder import RequestBuilder, get_domain_from_api_key
@@ -13,10 +13,13 @@ from .params import (
     CreateEmbedLinkParams,
     CreateEnvelopeParams,
     CreateRecipientParams,
+    CreateSigningTemplateEnvelopeParams,
+    CreateSigningTemplateParams,
     CreateWebhookParams,
     DeleteBrandingParams,
     DeleteDocumentParams,
     DeleteRecipientParams,
+    DeleteSigningTemplateParams,
     DeleteWebhookParams,
     ExtractPDFFormDataParams,
     FlattenPDFParams,
@@ -26,14 +29,17 @@ from .params import (
     GetEnvelopeParams,
     GetFileParams,
     GetRecipientParams,
+    GetSigningTemplateParams,
     GetWebhookParams,
     ListRecipientsParams,
+    ListSigningTemplatesParams,
     ProtectPDFParams,
     RemoveRecipientSignatureParams,
     RequestRecipientSignatureParams,
     SendEnvelopeParams,
     UpdateBrandingParams,
     UpdateRecipientParams,
+    UpdateSigningTemplateParams,
     VoidEnvelopeParams,
     DeleteEnvelopeParams,
     UploadFileParams,
@@ -46,7 +52,9 @@ from .responses import (
     PDFGateDocument,
     PDFGateEnvelope,
     PDFGateRecipient,
+    PDFGateSigningTemplate,
     RecipientListResponse,
+    SigningTemplateListResponse,
     WebhookResponse,
 )
 
@@ -897,6 +905,260 @@ class PDFGate:
         """
         request = self.request_builder.build_delete_branding(params)
         await self.async_client.try_make_request_async(request=request)
+
+    def create_signing_template(
+        self, params: CreateSigningTemplateParams
+    ) -> PDFGateSigningTemplate:
+        """Create a signing template from stored documents with fillable fields.
+
+        A signing template holds one or more documents with their fields and
+        roles, and is sent for signing more than once. The template gets its
+        own copy of each source document, so a later change or deletion of a
+        source document does not change the template. The roles of a template
+        document come from the ``role`` of its fields. A document whose fields
+        have no role gets one role named ``Recipient 1``.
+
+        Args:
+            params: Signing template creation parameters including the name,
+                the stored documents to copy and optional metadata.
+
+        Returns:
+            The created signing template.
+        """
+        request = self.request_builder.build_create_signing_template(params)
+        response = self.sync_client.try_make_request(request=request)
+        return ResponseBuilder.build_signing_template_response(response)
+
+    async def create_signing_template_async(
+        self, params: CreateSigningTemplateParams
+    ) -> PDFGateSigningTemplate:
+        """Create a signing template from stored documents with fillable fields.
+
+        A signing template holds one or more documents with their fields and
+        roles, and is sent for signing more than once. The template gets its
+        own copy of each source document, so a later change or deletion of a
+        source document does not change the template. The roles of a template
+        document come from the ``role`` of its fields. A document whose fields
+        have no role gets one role named ``Recipient 1``.
+
+        Args:
+            params: Signing template creation parameters including the name,
+                the stored documents to copy and optional metadata.
+
+        Returns:
+            The created signing template.
+        """
+        request = self.request_builder.build_create_signing_template(params)
+        response = await self.async_client.try_make_request_async(request=request)
+        return ResponseBuilder.build_signing_template_response(response)
+
+    def list_signing_templates(
+        self, params: Optional[ListSigningTemplatesParams] = None
+    ) -> SigningTemplateListResponse:
+        """List the signing templates of the account, newest first.
+
+        Signing templates built in the dashboard are returned too.
+
+        Args:
+            params: Optional list parameters with the ``page`` to return,
+                starting from 1, and the ``limit`` of signing templates per
+                page, from 1 to 100. Defaults to page 1 and a limit of 20.
+
+        Returns:
+            An object with the ``signing_templates`` of the page and the
+            ``pagination``.
+        """
+        request = self.request_builder.build_list_signing_templates(params)
+        response = self.sync_client.try_make_request(request=request)
+        return ResponseBuilder.build_signing_template_list_response(response)
+
+    async def list_signing_templates_async(
+        self, params: Optional[ListSigningTemplatesParams] = None
+    ) -> SigningTemplateListResponse:
+        """List the signing templates of the account, newest first.
+
+        Signing templates built in the dashboard are returned too.
+
+        Args:
+            params: Optional list parameters with the ``page`` to return,
+                starting from 1, and the ``limit`` of signing templates per
+                page, from 1 to 100. Defaults to page 1 and a limit of 20.
+
+        Returns:
+            An object with the ``signing_templates`` of the page and the
+            ``pagination``.
+        """
+        request = self.request_builder.build_list_signing_templates(params)
+        response = await self.async_client.try_make_request_async(request=request)
+        return ResponseBuilder.build_signing_template_list_response(response)
+
+    def get_signing_template(
+        self, params: GetSigningTemplateParams
+    ) -> PDFGateSigningTemplate:
+        """Fetch a signing template by ID, with its documents, the roles of
+        each document and the fields of each role.
+
+        Args:
+            params: Signing template get parameters including the signing
+                template ID.
+
+        Returns:
+            The signing template.
+        """
+        request = self.request_builder.build_get_signing_template(params)
+        response = self.sync_client.try_make_request(request=request)
+        return ResponseBuilder.build_signing_template_response(response)
+
+    async def get_signing_template_async(
+        self, params: GetSigningTemplateParams
+    ) -> PDFGateSigningTemplate:
+        """Fetch a signing template by ID, with its documents, the roles of
+        each document and the fields of each role.
+
+        Args:
+            params: Signing template get parameters including the signing
+                template ID.
+
+        Returns:
+            The signing template.
+        """
+        request = self.request_builder.build_get_signing_template(params)
+        response = await self.async_client.try_make_request_async(request=request)
+        return ResponseBuilder.build_signing_template_response(response)
+
+    def update_signing_template(
+        self, params: UpdateSigningTemplateParams
+    ) -> PDFGateSigningTemplate:
+        """Update a signing template. Only the fields you set change, and at
+        least one of ``name``, ``metadata`` and ``documents`` is needed.
+
+        ``metadata`` replaces the stored metadata as a whole. ``documents``
+        replaces every document of the template with new copies, and each new
+        document gets a new ``document_id``. Envelopes created before the
+        update keep their own documents and their template version.
+
+        Args:
+            params: Signing template update parameters including the signing
+                template ID and the fields to change.
+
+        Returns:
+            The updated signing template.
+        """
+        request = self.request_builder.build_update_signing_template(params)
+        response = self.sync_client.try_make_request(request=request)
+        return ResponseBuilder.build_signing_template_response(response)
+
+    async def update_signing_template_async(
+        self, params: UpdateSigningTemplateParams
+    ) -> PDFGateSigningTemplate:
+        """Update a signing template. Only the fields you set change, and at
+        least one of ``name``, ``metadata`` and ``documents`` is needed.
+
+        ``metadata`` replaces the stored metadata as a whole. ``documents``
+        replaces every document of the template with new copies, and each new
+        document gets a new ``document_id``. Envelopes created before the
+        update keep their own documents and their template version.
+
+        Args:
+            params: Signing template update parameters including the signing
+                template ID and the fields to change.
+
+        Returns:
+            The updated signing template.
+        """
+        request = self.request_builder.build_update_signing_template(params)
+        response = await self.async_client.try_make_request_async(request=request)
+        return ResponseBuilder.build_signing_template_response(response)
+
+    def delete_signing_template(self, params: DeleteSigningTemplateParams) -> None:
+        """Delete a signing template and the files of its documents.
+
+        Envelopes created from the template are not affected. Each one has
+        its own copy of the documents and keeps the ID and the version of the
+        template.
+
+        Args:
+            params: Signing template delete parameters including the signing
+                template ID.
+        """
+        request = self.request_builder.build_delete_signing_template(params)
+        self.sync_client.try_make_request(request=request)
+
+    async def delete_signing_template_async(
+        self, params: DeleteSigningTemplateParams
+    ) -> None:
+        """Delete a signing template and the files of its documents.
+
+        Envelopes created from the template are not affected. Each one has
+        its own copy of the documents and keeps the ID and the version of the
+        template.
+
+        Args:
+            params: Signing template delete parameters including the signing
+                template ID.
+        """
+        request = self.request_builder.build_delete_signing_template(params)
+        await self.async_client.try_make_request_async(request=request)
+
+    def create_signing_template_envelope(
+        self, params: CreateSigningTemplateEnvelopeParams
+    ) -> PDFGateEnvelope:
+        """Create an envelope from a signing template.
+
+        The parameters are the ones of :meth:`create_envelope` with one
+        difference. A document is named with the ``document_id`` it has in the
+        template, in place of a ``source_document_id``. The request must
+        include every document of the template, each one once. Every recipient
+        needs a ``role`` of that document, and every role needs exactly one
+        recipient. Use :meth:`get_signing_template` to read the documents and
+        the roles.
+
+        The envelope gets its own copy of every document and is created in the
+        ``created`` status. Call :meth:`send_envelope` to send it. The returned
+        envelope carries ``template``, with the ID of the template and the
+        version it had when the envelope was created.
+
+        Args:
+            params: Envelope creation parameters including the signing
+                template ID, every document of the template with one recipient
+                for each role, the requester name and optional metadata.
+
+        Returns:
+            The created envelope in ``created`` status.
+        """
+        request = self.request_builder.build_create_signing_template_envelope(params)
+        response = self.sync_client.try_make_request(request=request)
+        return ResponseBuilder.build_envelope_response(response)
+
+    async def create_signing_template_envelope_async(
+        self, params: CreateSigningTemplateEnvelopeParams
+    ) -> PDFGateEnvelope:
+        """Create an envelope from a signing template.
+
+        The parameters are the ones of :meth:`create_envelope` with one
+        difference. A document is named with the ``document_id`` it has in the
+        template, in place of a ``source_document_id``. The request must
+        include every document of the template, each one once. Every recipient
+        needs a ``role`` of that document, and every role needs exactly one
+        recipient. Use :meth:`get_signing_template` to read the documents and
+        the roles.
+
+        The envelope gets its own copy of every document and is created in the
+        ``created`` status. Call :meth:`send_envelope` to send it. The returned
+        envelope carries ``template``, with the ID of the template and the
+        version it had when the envelope was created.
+
+        Args:
+            params: Envelope creation parameters including the signing
+                template ID, every document of the template with one recipient
+                for each role, the requester name and optional metadata.
+
+        Returns:
+            The created envelope in ``created`` status.
+        """
+        request = self.request_builder.build_create_signing_template_envelope(params)
+        response = await self.async_client.try_make_request_async(request=request)
+        return ResponseBuilder.build_envelope_response(response)
 
     def create_recipient(self, params: CreateRecipientParams) -> PDFGateRecipient:
         """Store a recipient in your account so envelopes can reference them.

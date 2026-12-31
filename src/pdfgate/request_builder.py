@@ -4,7 +4,7 @@ from dataclasses import asdict, dataclass
 from datetime import timedelta
 import json as json_module
 import mimetypes
-from typing import Any
+from typing import Any, Optional
 import httpx
 from pdfgate.config import Config
 from pdfgate.dict_keys_converter import convert_snake_keys_to_camel, remove_none_values
@@ -17,10 +17,13 @@ from pdfgate.params import (
     CreateEmbedLinkParams,
     CreateEnvelopeParams,
     CreateRecipientParams,
+    CreateSigningTemplateEnvelopeParams,
+    CreateSigningTemplateParams,
     CreateWebhookParams,
     DeleteBrandingParams,
     DeleteDocumentParams,
     DeleteRecipientParams,
+    DeleteSigningTemplateParams,
     DeleteWebhookParams,
     ExtractPDFFormDataParams,
     FileParam,
@@ -30,8 +33,10 @@ from pdfgate.params import (
     GetDocumentParams,
     GetEnvelopeParams,
     GetRecipientParams,
+    GetSigningTemplateParams,
     GetWebhookParams,
     ListRecipientsParams,
+    ListSigningTemplatesParams,
     PDFGateParams,
     ProtectPDFParams,
     RemoveRecipientSignatureParams,
@@ -39,6 +44,7 @@ from pdfgate.params import (
     SendEnvelopeParams,
     UpdateBrandingParams,
     UpdateRecipientParams,
+    UpdateSigningTemplateParams,
     VoidEnvelopeParams,
     DeleteEnvelopeParams,
     UploadFileParams,
@@ -405,6 +411,71 @@ class RequestBuilder:
         """Build a request to delete a branding by ID."""
         url = self.url_builder.get_branding_url(params.branding_id)
         request = self._delete_request(url)
+        return PDFGateRequest(request=request)
+
+    def build_create_signing_template(
+        self, params: CreateSigningTemplateParams
+    ) -> PDFGateRequest:
+        """Build a request to create a signing template."""
+        url = self.url_builder.signing_template_url()
+        body = pdfgate_params_to_params_dict(params)
+        request = self._json_post_request(url=url, json=body)
+        return PDFGateRequest(request=request)
+
+    def build_list_signing_templates(
+        self, params: Optional[ListSigningTemplatesParams] = None
+    ) -> PDFGateRequest:
+        """Build a request to list the signing templates of the account."""
+        params_dict: dict[str, int] = {}
+        if params is not None and params.page is not None:
+            params_dict["page"] = params.page
+        if params is not None and params.limit is not None:
+            params_dict["limit"] = params.limit
+
+        url = self.url_builder.list_signing_templates_url()
+        request = self._get_request(url, params_dict)
+        return PDFGateRequest(request=request)
+
+    def build_get_signing_template(
+        self, params: GetSigningTemplateParams
+    ) -> PDFGateRequest:
+        """Build a request to fetch a signing template by ID."""
+        url = self.url_builder.get_signing_template_url(params.signing_template_id)
+        request = self._get_request(url=url)
+        return PDFGateRequest(request=request)
+
+    def build_update_signing_template(
+        self, params: UpdateSigningTemplateParams
+    ) -> PDFGateRequest:
+        """Build a request to update a signing template."""
+        url = self.url_builder.get_signing_template_url(params.signing_template_id)
+        body = pdfgate_params_to_params_dict(params)
+        body.pop("signingTemplateId", None)
+        request = self._json_patch_request(url=url, json=body)
+        return PDFGateRequest(request=request)
+
+    def build_delete_signing_template(
+        self, params: DeleteSigningTemplateParams
+    ) -> PDFGateRequest:
+        """Build a request to delete a signing template by ID."""
+        url = self.url_builder.get_signing_template_url(params.signing_template_id)
+        request = self._delete_request(url)
+        return PDFGateRequest(request=request)
+
+    def build_create_signing_template_envelope(
+        self, params: CreateSigningTemplateEnvelopeParams
+    ) -> PDFGateRequest:
+        """Build a request to create an envelope from a signing template."""
+        url = self.url_builder.signing_template_envelope_url(params.signing_template_id)
+        body = pdfgate_params_to_params_dict(params)
+        body.pop("signingTemplateId", None)
+        # ``no_branding`` is not a field of the API: it sends a null
+        # ``brandingId``, which asks for no branding. A left-out ``brandingId``
+        # takes the default branding of the account.
+        body.pop("noBranding", None)
+        if params.no_branding:
+            body["brandingId"] = None
+        request = self._json_post_request(url=url, json=body)
         return PDFGateRequest(request=request)
 
     def build_create_recipient(self, params: CreateRecipientParams) -> PDFGateRequest:
